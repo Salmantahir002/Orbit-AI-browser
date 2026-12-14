@@ -1,0 +1,72 @@
+# Changelog
+
+## Orbit 2.5.0
+
+Orbit 2.5 lets you use an AI subscription you already pay for (Claude Pro/Max, Google
+Antigravity or ChatGPT) instead of an API key. All three sit behind the same
+prompt-injection check as every other provider: a chat prompt is classified before any
+provider sees it.
+
+### New: subscription providers
+
+Open **Settings → AI Providers** and pick one of the new "(subscription)" entries.
+
+- **Claude Code (subscription).** Uses your Claude Pro or Max plan through the Claude Code
+  CLI installed on your computer. Settings opens the official `claude auth login` for you.
+  Orbit stores no token: every request is made by the official CLI with your own login.
+  It runs without tools and without your Claude Code settings, so it behaves like a plain
+  model. The model list matches Claude Code's own `/model` picker.
+- **Google Antigravity (subscription).** Uses your Google Antigravity plan through the
+  official Antigravity CLI (`agy`). Settings opens the official `agy login`, shows the
+  signed-in account, and lists the models your plan offers (`agy models`).
+- **OpenAI Codex (subscription).** Uses your ChatGPT Free, Plus or Pro plan through the
+  OpenAI sign-in page. The model picker shows a live **usage panel** with how much of
+  your 5-hour, weekly or monthly allowance is left, and when each one resets.
+
+All three work in **Chat** and in **Agent Mode**. Sign-in and plan-limit problems show a
+plain message: Agent Mode stops when you need to sign in again, and backs off when your
+plan's limit is reached.
+
+### Google Antigravity: the official CLI only
+
+Earlier builds connected to Antigravity with their own Google sign-in, which is against
+Google's terms. 2.5.0 removes that completely. Orbit now only runs the official `agy`
+program, never asks for, reads or stores a Google token, and keeps all traffic inside
+Google's own CLI.
+
+Responses through Antigravity now match other providers:
+
+- Each request runs as a tool-less assistant that carries Orbit's own instructions,
+  instead of Antigravity's built-in coding agent. Answers follow Kimo's style and the
+  agent planner's JSON format, and use about 600 prompt tokens instead of 15,000+.
+- The model has no shell, file or browser tools, so a webpage it reads cannot make it act
+  on your computer.
+- Agent Mode sends the whole page to the model. Before, long pages were cut to fit the
+  Windows command-line limit.
+- Conversations the CLI would save for each request (about 0.5 MB each) are deleted
+  afterwards.
+- Attached text files are no longer sent twice.
+- A model your account no longer offers now asks you to press **Fetch Models** again.
+
+### Changes
+
+- The prompt box blocks image attachments for Antigravity, because its CLI accepts text
+  only. Text files and documents still work.
+- Claude Code and Antigravity send earlier chat turns to the model in the same way.
+- Provider icons for the new providers in Settings and the model picker.
+
+### Known limits
+
+- Claude Code and Antigravity need their CLI installed and signed in on the same
+  computer. Orbit links to the installers when one is missing.
+- Antigravity cannot receive images.
+- Antigravity support was tested with `agy` 1.5.30. A later CLI update could change how
+  headless requests work. If that happens, Orbit shows the CLI's error message and
+  does not give a wrong answer.
+
+## Orbit 2.0.0
+
+- Agent Mode plans, checks and finishes tasks more reliably (task brief, self-check before
+  "done"), page fullscreen, UI polish.
+- The Scan button is now "Orbit Scan".
+- The Kimo mascot stops animating when off screen.
