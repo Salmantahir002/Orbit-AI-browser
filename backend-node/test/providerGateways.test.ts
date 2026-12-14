@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe('presets', () => {
   it('preset order and structure', () => {
-    expect(PROVIDER_PRESETS).toHaveLength(12)
+    expect(PROVIDER_PRESETS).toHaveLength(15)
     expect(PROVIDER_PRESETS.map((p) => p.id)).toEqual([
       'opencode',
       'gemini',
@@ -38,6 +38,9 @@ describe('presets', () => {
       'tokenrouter',
       'nararouter',
       'openadapter',
+      'claude-code',
+      'antigravity',
+      'openai-codex',
       'custom',
     ])
   })

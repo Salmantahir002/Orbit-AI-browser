@@ -5,6 +5,8 @@ import type {
   ProviderApiType,
   TestConnectionResult,
 } from '../types/providerTypes'
+import { isSubscriptionProvider } from '../types/providerTypes'
+import { SubscriptionSignIn } from './SubscriptionSignIn'
 import {
   deleteStoredProvider,
   fetchProviderModels,
@@ -27,7 +29,9 @@ import { AudioTranscribeSettings } from './AudioTranscribeSettings'
  * surface re-runs its filter on each scrolled frame.
  */
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  // Electron prefixes errors thrown in main with the IPC channel name.
+  const text = err instanceof Error ? err.message : String(err)
+  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
 function PillGlass() {
@@ -110,6 +114,24 @@ const SUPPORTED_CATALOG: ProviderCatalogItem[] = [
     description: 'Curated models including Claude, GPT, Gemini and more',
     defaultBaseUrl: 'https://opencode.ai/zen/v1',
     providerType: 'openai_compatible',
+  },
+  {
+    id: 'claude-code',
+    name: 'Claude Code (subscription)',
+    description: 'Use your Claude Pro/Max plan through your installed Claude Code. No API key',
+    providerType: 'claude_code',
+  },
+  {
+    id: 'antigravity',
+    name: 'Google Antigravity (subscription)',
+    description: 'Use your Google Antigravity plan through the official Antigravity CLI (agy). No API key',
+    providerType: 'antigravity',
+  },
+  {
+    id: 'openai-codex',
+    name: 'OpenAI Codex (subscription)',
+    description: 'Use your ChatGPT Free, Plus, or Pro plan via OpenAI OAuth sign-in. No API key',
+    providerType: 'openai_codex',
   },
   {
     id: 'gemini',
@@ -220,12 +242,24 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null)
   const [formError, setFormError] = useState('')
   const editingProvider = savedProviders.find((provider) => provider.id === connectId)
+  const isSubscription = isSubscriptionProvider(connectProtocol)
+
+  // What is missing before this provider can be used: '' when ready. Claude
+  // Claude Code and Antigravity CLI keep their own logins; OpenAI Codex needs its OAuth sign-in.
+  const credentialError = (existing: ClientProviderConfig | undefined, missingKeyMessage: string) => {
+    if (connectProtocol === 'claude_code' || connectProtocol === 'antigravity') return ''
+    if (connectProtocol === 'openai_codex') return existing?.has_key ? '' : 'Sign in with OpenAI first.'
+    return connectApiKey.trim() || existing?.has_key ? '' : missingKeyMessage
+  }
 
   // Filter popular catalog to only show providers that are NOT already connected
-  const availablePopularPresets = SUPPORTED_CATALOG.filter((preset) => {
+  const availablePresets = SUPPORTED_CATALOG.filter((preset) => {
     if (preset.isCustom) return true
     return !savedProviders.some((p) => p.id === preset.id)
   })
+  // Account sign-in providers get their own section, apart from API-key ones.
+  const availableOAuthPresets = availablePresets.filter((preset) => isSubscriptionProvider(preset.providerType))
+  const availablePopularPresets = availablePresets.filter((preset) => !isSubscriptionProvider(preset.providerType))
 
   // Load Saved Providers
   const refreshData = async () => {
@@ -323,10 +357,13 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
   }
 
   // Live Fetch Models
-  const handleFetchModels = async () => {
-    const existing = savedProviders.find((p) => p.id === connectId)
-    if (!connectApiKey.trim() && !existing?.has_key) {
-      setFormError('Please enter an API key or token to fetch models')
+  // `known` is the freshly saved provider when called right after a sign-in,
+  // before the state update from refreshData() has been rendered.
+  const handleFetchModels = async (known?: ClientProviderConfig) => {
+    const existing = known ?? savedProviders.find((p) => p.id === connectId)
+    const missing = credentialError(existing, 'Please enter an API key or token to fetch models')
+    if (missing) {
+      setFormError(missing)
       return
     }
 
@@ -397,8 +434,9 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
   // Test Connection
   const handleTestConnection = async () => {
     const existing = savedProviders.find((p) => p.id === connectId)
-    if (!connectApiKey.trim() && !existing?.has_key) {
-      setFormError('Please enter an API key to test connection')
+    const missing = credentialError(existing, 'Please enter an API key to test connection')
+    if (missing) {
+      setFormError(missing)
       return
     }
 
@@ -470,8 +508,9 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
   const handleSaveConnect = async (e: FormEvent) => {
     e.preventDefault()
     const existing = savedProviders.find((p) => p.id === connectId)
-    if (!connectApiKey.trim() && !existing?.has_key) {
-      setFormError('API Key is required to connect.')
+    const missing = credentialError(existing, 'API Key is required to connect.')
+    if (missing) {
+      setFormError(missing)
       return
     }
 
@@ -483,7 +522,7 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
     setIsSaving(true)
     try {
       let modelsToSave = fetchedModels
-      if (modelsToSave.length === 0 && (connectApiKey.trim() || existing?.has_key)) {
+      if (modelsToSave.length === 0 && !credentialError(existing, 'missing')) {
         try {
           const candidate: ClientProviderConfig = {
             id: connectId.trim(),
@@ -710,7 +749,19 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                   </div>
                 ) : null}
 
-                {/* API Key / Token */}
+                {isSubscription ? (
+                  <SubscriptionSignIn
+                    providerType={connectProtocol as 'claude_code' | 'antigravity' | 'openai_codex'}
+                    provider={editingProvider}
+                    onReady={async () => {
+                      const stored = await refreshData()
+                      await handleFetchModels(stored.find((p) => p.id === connectId))
+                    }}
+                  />
+                ) : null}
+
+                {/* API Key / Token and TLS: not used by subscription providers */}
+                {!isSubscription ? (<>
                 <div className="oc-form-group">
                   <div className="oc-label-row">
                     <label className="oc-label" htmlFor="provider-api-key">{connectingPreset.id === 'cloudflare' ? 'API Token' : 'API Key'}</label>
@@ -776,13 +827,14 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                     <span>Verify SSL / TLS Certificate</span>
                   </label>
                 </div>
+                </>) : null}
 
                 {/* Action Buttons: Fetch & Test */}
                 <div className="oc-action-row">
                   <button
                     type="button"
                     className="oc-btn-secondary lg-host"
-                    onClick={handleFetchModels}
+                    onClick={() => handleFetchModels()}
                     disabled={isFetchingModels || isTesting}
                   >
                     <PillGlass />
@@ -896,7 +948,20 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                             <div className="oc-provider-details">
                               <div className="oc-provider-name-row">
                                 <span className="oc-provider-name">{provider.name}</span>
-                                <span className="oc-badge">{provider.key_storage === 'session' ? 'Session only' : provider.key_storage === 'unavailable' ? 'Key unavailable' : provider.has_key ? 'API key' : 'Enter API key'}</span>
+                                <span className="oc-badge">{
+                                  provider.provider_type === 'claude_code' ? 'Claude Code login'
+                                    : provider.provider_type === 'antigravity' ? 'Antigravity CLI login'
+                                      : provider.provider_type === 'openai_codex'
+                                        ? (provider.key_storage === 'unavailable'
+                                          ? 'Sign in again'
+                                          : provider.has_key
+                                            ? [
+                                                provider.account || 'ChatGPT account',
+                                                provider.plan ? `${provider.plan.charAt(0).toUpperCase()}${provider.plan.slice(1)}` : '',
+                                              ].filter(Boolean).join(' · ')
+                                            : 'Sign in needed')
+                                        : provider.key_storage === 'session' ? 'Session only' : provider.key_storage === 'unavailable' ? 'Key unavailable' : provider.has_key ? 'API key' : 'Enter API key'
+                                }</span>
                                 {isActive ? (
                                   <span className="oc-badge oc-badge--active">Active</span>
                                 ) : null}
@@ -959,12 +1024,15 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                   }} />
                 )) : <p className="oc-hint-text">Connect Google Gemini below to enable live voice input using the same API key.</p>}
               </section>
-              {availablePopularPresets.length > 0 ? (
-                <div className="oc-section">
-                  <h2 className="oc-section-title">Popular providers</h2>
+              {[
+                { title: 'OAuth Providers', presets: availableOAuthPresets },
+                { title: 'Popular providers', presets: availablePopularPresets },
+              ].filter((group) => group.presets.length > 0).map((group) => (
+                <div key={group.title} className="oc-section">
+                  <h2 className="oc-section-title">{group.title}</h2>
                   <div className="oc-card-group lg-host">
                     <CardGlass />
-                    {availablePopularPresets.map((preset) => (
+                    {group.presets.map((preset) => (
                       <div key={preset.id} className="oc-provider-row">
                         <div className="oc-provider-info">
                           <span className="oc-provider-logo"><ProviderLogo id={preset.id} size={20} /></span>
@@ -993,7 +1061,7 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                     ))}
                   </div>
                 </div>
-              ) : null}
+              ))}
             </div>
           )}
         </div>

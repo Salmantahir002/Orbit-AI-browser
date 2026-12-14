@@ -1,7 +1,21 @@
 // Port of backend/app/services/llm_gateways/base.py — shared types and the
 // gateway contract every provider implementation follows.
 
-export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini'
+export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini' | 'claude_code' | 'antigravity' | 'openai_codex'
+
+/**
+ * Subscription providers that sign in with the user's own account instead of
+ * an API key. `claude_code` and `antigravity` keep no secret in Orbit at all
+ * (the official `claude` and `agy` CLIs hold their own logins); `openai_codex`
+ * carries its OAuth credentials in `api_key`, obtained by the Electron sign-in flow.
+ */
+export const KEYLESS_PROVIDER_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity']
+
+/** True when the configuration carries whatever credential its provider needs. */
+export function providerHasCredentials(config: Pick<ProviderConfig, 'provider_type' | 'api_key'> | null | undefined): boolean {
+  if (!config) return false
+  return KEYLESS_PROVIDER_TYPES.includes(config.provider_type) || Boolean(config.api_key)
+}
 
 export interface ModelInfo {
   id: string
@@ -56,6 +70,34 @@ export interface GatewayAttachment {
   isImage: boolean
   size?: number
   textContent?: string
+}
+
+/**
+ * Fold a chat into one system prompt and one user turn, for the headless
+ * subscription CLIs (Claude Code, Antigravity) that accept a single turn.
+ * Earlier turns travel as a `<conversation_history>` transcript ahead of the
+ * latest user message, so both CLIs see a conversation the same way.
+ */
+export function foldConversation(messages: Array<{ role: string; content: string }>): { system: string; prompt: string } {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n').trim()
+  const turns = messages.filter((m) => m.role !== 'system')
+  let lastUser = -1
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i]?.role === 'user') {
+      lastUser = i
+      break
+    }
+  }
+  const latest = lastUser === -1 ? '' : turns[lastUser]!.content
+  const earlier = turns.filter((_, index) => index !== lastUser)
+  if (earlier.length === 0) return { system, prompt: latest || 'Hello' }
+  const transcript = earlier
+    .map((m) => `${m.role === 'assistant' || m.role === 'model' ? 'Assistant' : 'User'}: ${m.content}`)
+    .join('\n\n')
+  return {
+    system,
+    prompt: `<conversation_history>\n${transcript}\n</conversation_history>\n\n${latest || 'Continue.'}`,
+  }
 }
 
 /** Abstract interface that every LLM provider gateway must implement. */

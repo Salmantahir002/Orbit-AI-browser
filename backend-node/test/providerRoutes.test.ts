@@ -21,11 +21,11 @@ afterEach(() => {
   llmProviderManager.setConfiguredProviders([])
 })
 
-it('GET /providers/presets returns the 12 presets in order', async () => {
+it('GET /providers/presets returns the 15 presets in order', async () => {
   const res = await app.inject({ method: 'GET', url: `${PREFIX}/providers/presets` })
   expect(res.statusCode).toBe(200)
   const data = res.json() as { presets: Array<{ id: string }> }
-  expect(data.presets).toHaveLength(12)
+  expect(data.presets).toHaveLength(15)
   expect(data.presets.map((p) => p.id)).toEqual([
     'opencode',
     'gemini',
@@ -38,6 +38,9 @@ it('GET /providers/presets returns the 12 presets in order', async () => {
     'tokenrouter',
     'nararouter',
     'openadapter',
+    'claude-code',
+    'antigravity',
+    'openai-codex',
     'custom',
   ])
 })

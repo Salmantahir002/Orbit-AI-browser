@@ -102,7 +102,8 @@ async function readActiveModelInfo(): Promise<ActiveModelInfo | null> {
     if (!active) return { providerId: '', modelId: '', modelName: '' }
     const modelObj = active.models?.find((m) => m.id === active.selected_model)
     return {
-      providerId: active.id || '',
+      // Antigravity's limits come from its CLI, not the model, so it is identified by type.
+      providerId: active.provider_type === 'antigravity' ? 'antigravity' : active.id || '',
       modelId: active.selected_model || '',
       modelName: modelObj?.name || active.selected_model || active.name || 'Active Model',
     }
@@ -168,13 +169,16 @@ export function PromptInputBox({
       return `Error: ${capabilities.modelName} does not support image or file attachments. Please switch to a multimodal model (such as Gemini, Claude, or GPT-4o) or remove the attachments.`
     }
     if (hasImages && !capabilities.supportsImages) {
+      if (capabilities.providerId === 'antigravity') {
+        return `Error: ${capabilities.warningReason} Remove the image, or switch to another provider to send images.`
+      }
       return `Error: ${capabilities.modelName} does not support image attachments. Please switch to a vision-capable model (such as Gemini, Claude, or GPT-4o) or remove the image.`
     }
     if (hasFiles && !capabilities.supportsFiles) {
       return `Error: ${capabilities.modelName} does not support file attachments. Please switch to a file-capable model (such as Gemini, Claude, or GPT-4o) or remove the file.`
     }
     return null
-  }, [capabilities.supportsImages, capabilities.supportsFiles, capabilities.modelName])
+  }, [capabilities.supportsImages, capabilities.supportsFiles, capabilities.modelName, capabilities.providerId, capabilities.warningReason])
 
   // Recompute the incompatibility error when the attachments or the model change.
   // Adjusted during render (React's pattern for state derived from changing

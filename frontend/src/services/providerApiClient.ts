@@ -1,5 +1,5 @@
 /** Main-process provider storage and runtime credential operations. */
-import type { ActiveProviderInfo, ClientProviderConfig, ModelInfo, TestConnectionResult } from '../types/providerTypes'
+import type { ActiveProviderInfo, AntigravityStatus, ClaudeCodeStatus, ClientProviderConfig, CodexUsageSnapshot, ModelInfo, SignInResult, SignInStart, TestConnectionResult } from '../types/providerTypes'
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api/v1'
 
@@ -46,4 +46,48 @@ export async function deleteStoredProvider(providerId: string): Promise<boolean>
 
 export async function setActiveStoredProvider(id: string | null, selectedModel?: string): Promise<boolean> {
   return (await providersBridge().setActive({ id, selected_model: selectedModel })).ok
+}
+
+/** Whether the local Claude Code CLI is installed and signed in (no token is read). */
+export async function getClaudeCodeStatus(): Promise<ClaudeCodeStatus> {
+  return providersBridge().claudeCodeStatus()
+}
+
+/** Opens the official `claude auth login` in a terminal window. */
+export async function startClaudeCodeSignIn(): Promise<SignInResult> {
+  return providersBridge().claudeCodeSignIn()
+}
+
+/** Whether the local Antigravity CLI (`agy`) is installed and signed in (no token is read). */
+export async function getAntigravityStatus(): Promise<AntigravityStatus> {
+  return providersBridge().antigravityStatus()
+}
+
+/** Opens the official `agy login` in a terminal window. */
+export async function startAntigravitySignIn(): Promise<SignInResult> {
+  return providersBridge().antigravitySignIn()
+}
+
+/** Starts the OpenAI OAuth PKCE sign-in for Codex (opening the default browser) and returns its address. */
+export async function startOpenAICodexSignIn(): Promise<SignInStart> {
+  return providersBridge().openaiCodexSignIn()
+}
+
+/** Resolves when the OpenAI Codex sign-in started above completes, fails, or is cancelled. */
+export async function waitForOpenAICodexSignIn(): Promise<SignInResult> {
+  return providersBridge().openaiCodexSignInResult()
+}
+
+/** Copies the pending OpenAI Codex sign-in link (main writes the clipboard). */
+export async function copyOpenAICodexSignInLink(): Promise<boolean> {
+  return (await providersBridge().openaiCodexCopyLink()).ok
+}
+
+export async function cancelOpenAICodexSignIn(): Promise<void> {
+  await providersBridge().openaiCodexCancel()
+}
+
+/** Fetches live remaining ChatGPT Codex usage windows (monthly / 5-hour / weekly) for the signed-in account. */
+export async function getOpenAICodexUsage(): Promise<CodexUsageSnapshot> {
+  return providersBridge().openaiCodexUsage()
 }

@@ -5,7 +5,12 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { TranscribeModel } from './aiAudioTypes.js'
 
-export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini'
+export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini' | 'claude_code' | 'antigravity' | 'openai_codex'
+
+/** Claude Code and Antigravity keep their own logins (official CLIs); Orbit stores no secret for them. */
+const KEYLESS_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity']
+const SUBSCRIPTION_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity', 'openai_codex']
+const isKeyless = (type: ProviderType) => KEYLESS_TYPES.includes(type)
 type ModelInfo = { id: string; name: string; description?: string }
 export interface ProviderConnectionResult {
   success: boolean
@@ -13,6 +18,30 @@ export interface ProviderConnectionResult {
   models_count: number
   models: ModelInfo[]
   message: string
+}
+export interface CodexUsageWindow {
+  id: string
+  label: string
+  used_percent: number
+  remaining_percent: number
+  window_seconds?: number
+  reset_at?: number
+  reset_after_seconds?: number
+  limit_reached?: boolean
+}
+export interface CodexCreditsInfo {
+  has_credits: boolean
+  unlimited: boolean
+  balance?: string
+}
+export interface CodexUsageSnapshot {
+  plan_type?: string
+  email?: string
+  allowed: boolean
+  limit_reached: boolean
+  windows: CodexUsageWindow[]
+  credits?: CodexCreditsInfo
+  fetched_at: string
 }
 export interface StoredProviderConfig {
   transcribe_model?: string
@@ -22,6 +51,10 @@ export interface StoredProviderConfig {
   provider_type: ProviderType
   base_url?: string
   encrypted_api_key?: string
+  /** Signed-in account label (email) for subscription providers. */
+  account?: string
+  /** Detected subscription plan tier (e.g. free, plus, pro, team, enterprise). */
+  plan?: string
   verify_ssl: boolean
   selected_model?: string
   models?: ModelInfo[]
@@ -39,6 +72,8 @@ export interface ClientProviderView {
   has_key: boolean
   key_storage: 'encrypted' | 'session' | 'unavailable' | 'none'
   storage_message?: string
+  account?: string
+  plan?: string
   verify_ssl: boolean
   selected_model?: string
   models?: ModelInfo[]
@@ -52,6 +87,8 @@ export interface ProviderSaveRequest {
   provider_type: ProviderType
   base_url?: string
   api_key?: string
+  account?: string
+  plan?: string
   verify_ssl?: boolean
   selected_model?: string
   models?: ModelInfo[]
@@ -181,7 +218,7 @@ export class ProviderSecureStore {
       data.providers[id] = {
         transcribe_model: source.transcribe_model, transcribe_models: source.transcribe_models,
         id, name: source.name, provider_type: source.provider_type,
-        base_url: source.base_url, encrypted_api_key: encryptedKey,
+        base_url: source.base_url, encrypted_api_key: encryptedKey, account: source.account,
         verify_ssl: source.verify_ssl ?? true, selected_model: source.selected_model,
         models: source.models || [], updated_at: source.updated_at,
       }
@@ -237,8 +274,12 @@ export class ProviderSecureStore {
       is_audio_provider: data.audio_provider_id === provider.id,
       id: provider.id, name: provider.name, provider_type: provider.provider_type,
       base_url: provider.base_url,
-      masked_key: key.length > 8 ? key.slice(0, 4) + '••••' + key.slice(-4) : key || provider.encrypted_api_key ? '••••••••' : '',
-      has_key: Boolean(key || provider.encrypted_api_key),
+      // A subscription provider's stored secret is a sign-in token: none of it is shown.
+      masked_key: SUBSCRIPTION_TYPES.includes(provider.provider_type) ? ''
+        : key.length > 8 ? key.slice(0, 4) + '••••' + key.slice(-4) : key || provider.encrypted_api_key ? '••••••••' : '',
+      has_key: isKeyless(provider.provider_type) || Boolean(key || provider.encrypted_api_key),
+      account: provider.account,
+      plan: provider.plan,
       key_storage: keyStorage,
       storage_message: [
         keyStorage === 'session' ? SESSION_MESSAGE : keyStorage === 'unavailable' ? UNAVAILABLE_MESSAGE : '',
@@ -278,6 +319,8 @@ export class ProviderSecureStore {
       transcribe_models: config.transcribe_models ?? existing?.transcribe_models,
       id, name: config.name.trim(), provider_type: config.provider_type,
       base_url: config.base_url?.trim() || undefined, encrypted_api_key: encryptedKey,
+      account: config.account ?? existing?.account,
+      plan: config.plan ?? existing?.plan,
       verify_ssl: config.verify_ssl ?? existing?.verify_ssl ?? true,
       selected_model: config.selected_model?.trim() || existing?.selected_model,
       models: config.models || existing?.models || [], updated_at: new Date().toISOString(),
@@ -332,11 +375,11 @@ export class ProviderSecureStore {
     const provider = data.active_provider_id ? data.providers[data.active_provider_id] : undefined
     if (!provider) return null
     const config = this.runtimeConfig(provider)
-    return config.api_key ? { ...config, selected_model: data.active_model || config.selected_model } : null
+    return config.api_key || isKeyless(config.provider_type) ? { ...config, selected_model: data.active_model || config.selected_model } : null
   }
 
   getAllDecryptedConfigs() {
-    return Object.values(this.load().providers).map((provider) => this.runtimeConfig(provider)).filter((config) => config.api_key)
+    return Object.values(this.load().providers).map((provider) => this.runtimeConfig(provider)).filter((config) => config.api_key || isKeyless(config.provider_type))
   }
 
   /** Used by the Live API in main only; credentials never cross the renderer bridge. */
@@ -353,17 +396,76 @@ export class ProviderSecureStore {
   private async candidateRequest(config: ProviderSaveRequest, operation: 'models' | 'test') {
     const stored = this.load().providers[config.id.trim()]
     const apiKey = config.api_key?.trim() || (stored ? this.keyFor(stored) : '')
-    if (!apiKey) throw new Error(stored?.encrypted_api_key ? UNAVAILABLE_MESSAGE : 'Enter an API key to continue.')
+    const subscription = SUBSCRIPTION_TYPES.includes(config.provider_type)
+    if (!apiKey && !isKeyless(config.provider_type)) {
+      if (config.provider_type === 'openai_codex') throw new Error('Sign in with OpenAI first.')
+      throw new Error(stored?.encrypted_api_key ? UNAVAILABLE_MESSAGE : 'Enter an API key to continue.')
+    }
+    let detail = ''
     try {
       const response = await fetch('http://127.0.0.1:8000/api/v1/providers/' + operation, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: config.id, name: config.name, provider_type: config.provider_type,
           base_url: config.base_url, api_key: apiKey, verify_ssl: config.verify_ssl ?? true, selected_model: config.selected_model }),
       })
-      if (!response.ok) throw new Error()
-      return await response.json()
+      if (!response.ok) {
+        // Subscription providers explain themselves (not signed in, CLI missing) and never echo a token.
+        if (subscription) {
+          const body = await response.json().catch(() => ({})) as { detail?: unknown }
+          if (typeof body.detail === 'string') detail = body.detail
+        }
+        throw new Error()
+      }
+      const result = await response.json()
+      if (config.provider_type === 'openai_codex') {
+        void this.persistRotatedCodexCredentials()
+      }
+      return result
     } catch {
-      throw new Error('Could not connect to the provider. Check your API key and connection, then try again.')
+      throw new Error(detail || 'Could not connect to the provider. Check your API key and connection, then try again.')
+    }
+  }
+
+  /**
+   * If OpenAI rotated a Codex OAuth refresh token during an in-process refresh,
+   * pull the updated bundle (using the stored credential as proof of possession)
+   * and persist it encrypted in safeStorage.
+   */
+  async persistRotatedCodexCredentials(backendUrl = 'http://127.0.0.1:8000/api/v1'): Promise<void> {
+    const data = this.load()
+    const codexProviders = Object.values(data.providers).filter((provider) => provider.provider_type === 'openai_codex')
+    for (const provider of codexProviders) {
+      const credential = this.keyFor(provider)
+      if (!credential) continue
+      try {
+        const response = await fetch(`${backendUrl}/providers/oauth/openai-codex/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential }),
+          signal: AbortSignal.timeout(3_000),
+        })
+        if (!response.ok) continue
+        const body = (await response.json()) as {
+          rotated?: boolean
+          credential?: string
+          email?: string
+          plan_type?: string
+        }
+        if (body.rotated && body.credential) {
+          this.saveProvider({
+            id: provider.id,
+            name: provider.name,
+            provider_type: 'openai_codex',
+            api_key: body.credential,
+            account: body.email ?? provider.account,
+            plan: body.plan_type ?? provider.plan,
+            selected_model: provider.selected_model,
+            models: provider.models,
+          })
+        }
+      } catch {
+        // Best-effort persistence; backend still holds the rotated session in memory.
+      }
     }
   }
 
@@ -374,6 +476,48 @@ export class ProviderSecureStore {
 
   async testConnection(config: ProviderSaveRequest): Promise<ProviderConnectionResult> {
     return await this.candidateRequest(config, 'test') as ProviderConnectionResult
+  }
+
+  /** Fetch live ChatGPT Codex subscription usage windows in main; credentials never leave main. */
+  async fetchOpenAICodexUsage(backendUrl = 'http://127.0.0.1:8000/api/v1'): Promise<CodexUsageSnapshot> {
+    const data = this.load()
+    const provider =
+      data.providers['openai-codex'] ??
+      Object.values(data.providers).find((entry) => entry.provider_type === 'openai_codex')
+    const credential = provider ? this.keyFor(provider) : ''
+    if (!provider || !credential) {
+      throw new Error('Sign in with OpenAI first.')
+    }
+    let detail = ''
+    try {
+      const response = await fetch(`${backendUrl}/providers/oauth/openai-codex/usage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { detail?: unknown }
+        if (typeof body.detail === 'string') detail = body.detail
+        throw new Error()
+      }
+      const snapshot = (await response.json()) as CodexUsageSnapshot
+      if (snapshot.plan_type && snapshot.plan_type !== provider.plan) {
+        this.saveProvider({
+          id: provider.id,
+          name: provider.name,
+          provider_type: 'openai_codex',
+          account: snapshot.email ?? provider.account,
+          plan: snapshot.plan_type,
+          selected_model: provider.selected_model,
+          models: provider.models,
+        })
+      }
+      void this.persistRotatedCodexCredentials(backendUrl)
+      return snapshot
+    } catch {
+      throw new Error(detail || 'Could not load OpenAI Codex usage right now.')
+    }
   }
 
   async syncWithBackend(backendUrl = 'http://127.0.0.1:8000/api/v1'): Promise<void> {

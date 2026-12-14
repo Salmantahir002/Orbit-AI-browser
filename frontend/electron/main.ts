@@ -16,6 +16,16 @@ import {
 } from './browserRuntime/index.js'
 
 import { providerSecureStore, type ProviderSaveRequest } from './providerSecureStore.js'
+import {
+  antigravityStatus,
+  awaitOpenAICodexSignIn,
+  beginOpenAICodexSignIn,
+  cancelOpenAICodexSignIn,
+  claudeCodeStatus,
+  copyOpenAICodexSignInLink,
+  launchAntigravitySignIn,
+  launchClaudeCodeSignIn,
+} from './subscriptionAuth.js'
 import { BrowserUIController } from './browserUIController.js'
 import { BrowserUpdater } from './browserUpdater.js'
 import { GeminiLiveAudio } from './geminiLiveAudio.js'
@@ -523,6 +533,20 @@ ipcMain.handle('providers:set-active', async (_event, payload: { id: string | nu
   return { ok: true }
 })
 
+// Subscription sign-in opens a browser or terminal, so only the shell may ask.
+function requireProviderShell(event: IpcMainInvokeEvent) {
+  if (!requireShell(event)) throw new Error('Provider sign-in is only available in the Orbit shell.')
+}
+ipcMain.handle('providers:claude-code-status', (event) => { requireProviderShell(event); return claudeCodeStatus() })
+ipcMain.handle('providers:claude-code-sign-in', (event) => { requireProviderShell(event); return launchClaudeCodeSignIn() })
+ipcMain.handle('providers:antigravity-status', (event) => { requireProviderShell(event); return antigravityStatus() })
+ipcMain.handle('providers:antigravity-sign-in', (event) => { requireProviderShell(event); return launchAntigravitySignIn() })
+ipcMain.handle('providers:openai-codex-sign-in', (event) => { requireProviderShell(event); return beginOpenAICodexSignIn() })
+ipcMain.handle('providers:openai-codex-sign-in-result', (event) => { requireProviderShell(event); return awaitOpenAICodexSignIn() })
+ipcMain.handle('providers:openai-codex-copy-link', (event) => { requireProviderShell(event); return copyOpenAICodexSignInLink() })
+ipcMain.handle('providers:openai-codex-cancel', (event) => { requireProviderShell(event); cancelOpenAICodexSignIn(); return { ok: true } })
+ipcMain.handle('providers:openai-codex-usage', (event) => { requireProviderShell(event); return providerSecureStore.fetchOpenAICodexUsage() })
+
 ipcMain.handle('providers:get-active', () => {
   const all = providerSecureStore.getAllProviders()
   return all.find((p) => p.is_active) || null
@@ -578,7 +602,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('will-quit', () => {
-  void stopBackend()
+  void providerSecureStore.persistRotatedCodexCredentials().finally(() => stopBackend())
 })
 
 app.on('window-all-closed', () => {

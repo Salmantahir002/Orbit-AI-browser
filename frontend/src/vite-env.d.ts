@@ -53,6 +53,15 @@ interface Window {
       delete: (providerId: string) => Promise<{ ok: boolean }>
       setActive: (payload: { id: string | null; selected_model?: string }) => Promise<{ ok: boolean }>
       getActive: () => Promise<import('./types/providerTypes').ClientProviderConfig | null>
+      claudeCodeStatus: () => Promise<import('./types/providerTypes').ClaudeCodeStatus>
+      claudeCodeSignIn: () => Promise<import('./types/providerTypes').SignInResult>
+      antigravityStatus: () => Promise<import('./types/providerTypes').AntigravityStatus>
+      antigravitySignIn: () => Promise<import('./types/providerTypes').SignInResult>
+      openaiCodexSignIn: () => Promise<import('./types/providerTypes').SignInStart>
+      openaiCodexSignInResult: () => Promise<import('./types/providerTypes').SignInResult>
+      openaiCodexCopyLink: () => Promise<{ ok: boolean }>
+      openaiCodexCancel: () => Promise<{ ok: boolean }>
+      openaiCodexUsage: () => Promise<import('./types/providerTypes').CodexUsageSnapshot>
     }
   }
 }

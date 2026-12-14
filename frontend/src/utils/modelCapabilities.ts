@@ -32,6 +32,19 @@ export function getModelCapabilities(
     }
   }
 
+  // 0. Google Antigravity runs through the `agy` CLI, whose headless mode takes
+  //    text only: files are sent as extracted text, images cannot be sent at all.
+  if (rawProvider === 'antigravity') {
+    return {
+      supportsImages: false,
+      supportsFiles: true,
+      modelId: rawId,
+      modelName: displayName,
+      providerId: 'antigravity',
+      warningReason: `${displayName} runs through the Antigravity CLI, which cannot send images. Text files and documents still work.`,
+    }
+  }
+
   // 1. Google Gemini (natively multimodal: images, audio, video, PDF, text documents)
   if (rawId.includes('gemini') || rawProvider.includes('gemini') || rawProvider.includes('google')) {
     return {
@@ -59,7 +72,7 @@ export function getModelCapabilities(
     }
   }
 
-  // 3. OpenAI GPT-4o, GPT-4.5, GPT-4 Turbo, GPT-5, o1
+  // 3. OpenAI GPT-4o, GPT-4.5, GPT-4 Turbo, GPT-5/6, Codex, o1/o3/o4
   // Note: o3-mini and o1-mini and gpt-3.5 are text-only.
   const isReasoningMini = rawId.includes('o3-mini') || rawId.includes('o1-mini')
   const isLegacyGpt = rawId.includes('gpt-3.5') || rawId.includes('davinci') || rawId.includes('babbage')
@@ -69,9 +82,15 @@ export function getModelCapabilities(
     (rawId.includes('gpt-4o') ||
       rawId.includes('gpt-4.5') ||
       rawId.includes('gpt-5') ||
+      rawId.includes('gpt-6') ||
+      rawId.includes('codex') ||
       rawId.includes('gpt-4-turbo') ||
       rawId.includes('o1') ||
-      rawId.includes('sol'))
+      rawId.includes('o3') ||
+      rawId.includes('o4') ||
+      rawId.includes('sol') ||
+      rawId.includes('astra') ||
+      rawId.includes('luna'))
   ) {
     return {
       supportsImages: true,

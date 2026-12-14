@@ -6,6 +6,7 @@ import {
   setActiveStoredProvider,
 } from '../services/providerApiClient'
 import { ProviderLogo } from './ProviderIcons'
+import { CodexUsagePanel } from './CodexUsagePanel'
 
 interface PromptModelPickerProps {
   onOpenSettings?: () => void
@@ -208,7 +209,11 @@ export function PromptModelPicker({ onOpenSettings, className = '' }: PromptMode
         { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku' },
         { id: 'claude-3-opus-20240229', name: 'Claude 3 Opus' },
       ]
-    } else if (id.includes('openai') || id.includes('gpt')) {
+    } else if (
+      (id.includes('openai') || id.includes('gpt')) &&
+      id !== 'openai-codex' &&
+      currentProvider?.provider_type !== 'openai_codex'
+    ) {
       rawList = [
         { id: 'gpt-4o', name: 'GPT-4o' },
         { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
@@ -377,6 +382,13 @@ export function PromptModelPicker({ onOpenSettings, className = '' }: PromptMode
                   <span className="prompt-model-header-text">{providerName}</span>
                 </div>
               </div>
+
+              {/* Live ChatGPT Codex remaining usage strip */}
+              {(activeInfo?.provider_type === 'openai_codex' || currentProvider?.provider_type === 'openai_codex') ? (
+                <div className="prompt-model-usage-wrap">
+                  <CodexUsagePanel compact />
+                </div>
+              ) : null}
 
               {/* Quick Search if model count is high */}
               {modelList.length > 7 ? (

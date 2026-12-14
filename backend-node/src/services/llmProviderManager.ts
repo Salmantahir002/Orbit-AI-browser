@@ -2,7 +2,7 @@
 // active provider gateway, live model listing, connection testing, and
 // runtime provider configuration. Providers are user-selected; none is
 // assumed as default.
-import { ProviderGateway, type ModelInfo, type ProviderConfig } from './llmGateways/base.js'
+import { ProviderGateway, providerHasCredentials, type ModelInfo, type ProviderConfig } from './llmGateways/base.js'
 import { createGateway } from './llmGateways/factory.js'
 import { GeminiGateway } from './llmGateways/gemini.js'
 import { extractDocumentContent } from './documentTextExtractor.js'
@@ -45,13 +45,22 @@ export class PlannerProviderError extends Error {
       .replace(/\s+/g, ' ')
       .slice(0, 240)
     if (/\((401|403)\)|authenticat|unauthori[sz]ed|invalid (api )?key|api key not valid|permission denied/i.test(raw)) {
-      return new PlannerProviderError('auth', `The AI provider rejected the API key: ${detail}`)
+      return new PlannerProviderError('auth', `The AI provider rejected the API key or sign-in: ${detail}`)
     }
     if (/\(429\)|rate.?limit|quota|too many requests|resource.?exhausted|\(529\)|overloaded/i.test(raw)) {
       return new PlannerProviderError('rate_limit', `The AI provider is rate-limiting requests: ${detail}`)
     }
     return new PlannerProviderError('provider', `The AI provider returned an error: ${detail}`)
   }
+}
+
+/** Providers that sign in with the user's own subscription account rather than an API key. */
+export function isSubscriptionProvider(config: Pick<ProviderConfig, 'provider_type'> | null | undefined): boolean {
+  return (
+    config?.provider_type === 'claude_code' ||
+    config?.provider_type === 'antigravity' ||
+    config?.provider_type === 'openai_codex'
+  )
 }
 
 export class LlmProviderManager {
@@ -64,9 +73,15 @@ export class LlmProviderManager {
     this.configuredProviders = configs
   }
 
-  /** Check if a custom provider is active with a valid API key. */
+  /** Find the active or configured provider matching a given provider_type. */
+  findProviderByType(providerType: ProviderConfig['provider_type']): ProviderConfig | null {
+    if (this.activeConfig?.provider_type === providerType) return this.activeConfig
+    return this.configuredProviders.find((p) => p.provider_type === providerType) ?? null
+  }
+
+  /** Check if a provider is active with the credential it needs (an API key, or a sign-in for subscription providers). */
   get isConfigured(): boolean {
-    return Boolean(this.activeConfig && this.activeConfig.api_key)
+    return providerHasCredentials(this.activeConfig)
   }
 
   get activeProviderConfig(): ProviderConfig | null {
@@ -93,8 +108,11 @@ export class LlmProviderManager {
   async listModelsForConfig(config: ProviderConfig): Promise<ModelInfo[]> {
     try {
       return await createGateway(config).listModels()
-    } catch {
-      // Provider responses and network errors can echo credentials.
+    } catch (exc) {
+      // Subscription gateways write their own messages (sign-in needed, CLI
+      // missing) and never echo a token; other providers' errors can, so
+      // those stay generic.
+      if (isSubscriptionProvider(config)) throw new Error(exc instanceof Error ? exc.message : String(exc))
       throw new Error('Could not fetch models. Check your API key and connection.')
     }
   }
@@ -115,14 +133,16 @@ export class LlmProviderManager {
         models: models.map((m) => ({ id: m.id, name: m.name })),
         message: `Connected successfully in ${elapsedMs}ms (${models.length} models available)`,
       }
-    } catch {
+    } catch (exc) {
       const elapsedMs = Math.round((performance.now() - start) * 10) / 10
       return {
         success: false,
         latency_ms: elapsedMs,
         models_count: 0,
         models: [],
-        message: 'Could not connect to the provider. Check your API key and connection.',
+        message: isSubscriptionProvider(config)
+          ? exc instanceof Error ? exc.message : String(exc)
+          : 'Could not connect to the provider. Check your API key and connection.',
       }
     }
   }
@@ -211,7 +231,7 @@ export class LlmProviderManager {
     const targetModel = model || this.activeConfig?.selected_model || (isOpenRouter ? 'openrouter/auto' : undefined)
 
     // 1. Try active provider if configured
-    if (this.activeGateway && this.activeConfig && this.activeConfig.api_key) {
+    if (this.activeGateway && this.activeConfig && providerHasCredentials(this.activeConfig)) {
       try {
         const result = await this.activeGateway.chatCompletion(messages, {
           model: targetModel,
@@ -225,9 +245,14 @@ export class LlmProviderManager {
           model: result.model,
           usage: { prompt_tokens: result.usage.prompt_tokens, completion_tokens: result.usage.completion_tokens },
         }
-      } catch {
+      } catch (exc) {
+        // Subscription providers fail for reasons the user can fix (not signed
+        // in, plan limit reached), so their masked reason is shown.
+        const reason = isSubscriptionProvider(this.activeConfig)
+          ? ` ${PlannerProviderError.from(exc, [this.activeConfig.api_key]).message}`
+          : ' Check your connection and API key in Settings.'
         return {
-          response: `LLM provider error (${this.activeConfig.name}). Check your connection and API key in Settings.`,
+          response: `LLM provider error (${this.activeConfig.name}).${reason}`,
           model: `${this.activeConfig.name} (error)`,
           usage: { prompt_tokens: 0, completion_tokens: 0 },
         }
@@ -247,7 +272,7 @@ export class LlmProviderManager {
     const isOpenRouter = Boolean(this.activeConfig?.id.toLowerCase().includes('openrouter'))
     const targetModel = model || this.activeConfig?.selected_model || (isOpenRouter ? 'openrouter/auto' : undefined)
 
-    if (this.activeGateway && this.activeConfig && this.activeConfig.api_key) {
+    if (this.activeGateway && this.activeConfig && providerHasCredentials(this.activeConfig)) {
       try {
         const result = await this.activeGateway.chatCompletion(messages, { model: targetModel, temperature, maxTokens })
         return result.response

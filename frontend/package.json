@@ -5,6 +5,14 @@
   "version": "2.0.0",
   "type": "module",
   "main": "dist-electron/main.js",
+  "electronmon": {
+    "patterns": [
+      "!test-results/**",
+      "!playwright-report/**",
+      "!dist/**",
+      "!e2e/**"
+    ]
+  },
   "scripts": {
     "backend": "npm --prefix ../backend-node run build && npm --prefix ../backend-node run start",
     "backend:prod": "node ../backend-node/dist/server.js",

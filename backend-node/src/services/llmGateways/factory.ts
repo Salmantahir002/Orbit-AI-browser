@@ -3,6 +3,9 @@ import { ProviderGateway, type ProviderConfig, type ProviderType } from './base.
 import { OpenAICompatibleGateway } from './openaiCompatible.js'
 import { AnthropicGateway } from './anthropic.js'
 import { GeminiGateway } from './gemini.js'
+import { ClaudeCodeGateway } from './claudeCode.js'
+import { AntigravityGateway } from './antigravity.js'
+import { OpenAICodexGateway } from './openaiCodex.js'
 
 export interface ProviderPreset {
   id: string
@@ -115,6 +118,33 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     description: 'OpenAdapter multi-provider AI gateway (https://openadapter.dev)',
   },
   {
+    id: 'claude-code',
+    name: 'Claude Code (subscription)',
+    provider_type: 'claude_code',
+    base_url: '',
+    is_custom: false,
+    requires_base_url: false,
+    description: 'Your Claude Pro/Max plan through your installed Claude Code CLI; no API key',
+  },
+  {
+    id: 'antigravity',
+    name: 'Google Antigravity (subscription)',
+    provider_type: 'antigravity',
+    base_url: '',
+    is_custom: false,
+    requires_base_url: false,
+    description: 'Your Google Antigravity plan through the official Antigravity CLI (agy); no API key',
+  },
+  {
+    id: 'openai-codex',
+    name: 'OpenAI Codex (subscription)',
+    provider_type: 'openai_codex',
+    base_url: '',
+    is_custom: false,
+    requires_base_url: false,
+    description: 'Use your ChatGPT Free, Plus, or Pro plan via OpenAI OAuth sign-in; no API key',
+  },
+  {
     id: 'custom',
     name: 'Custom Provider',
     provider_type: 'openai_compatible',
@@ -127,6 +157,9 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
 
 /** Create and return the matching ProviderGateway instance for the given configuration. */
 export function createGateway(config: ProviderConfig): ProviderGateway {
+  if (config.provider_type === 'claude_code') return new ClaudeCodeGateway(config)
+  if (config.provider_type === 'antigravity') return new AntigravityGateway(config)
+  if (config.provider_type === 'openai_codex') return new OpenAICodexGateway(config)
   if (config.provider_type === 'anthropic' || config.id === 'anthropic') {
     return new AnthropicGateway(config)
   }

@@ -6069,6 +6069,224 @@
   color: #fca5a5;
 }
 
+/* Subscription sign-in panel (Claude Code / Google Antigravity). */
+.oc-account-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.oc-account-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.oc-account-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  flex-shrink: 0;
+}
+
+.oc-account-panel .oc-hint-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.oc-signin-link {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oc-signin-link__row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.oc-signin-link__row .oc-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+
+.oc-signin-link__row .oc-btn-secondary { flex-shrink: 0; }
+
+.oc-account-dot--ok { background: #34d399; }
+.oc-account-dot--pending { background: #fbbf24; }
+
+.oc-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oc-usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.oc-usage-card--compact {
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.oc-usage-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oc-usage-card__title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.oc-usage-card__title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.oc-usage-plan-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+
+.oc-usage-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.oc-usage-refresh-btn:hover:not(:disabled) {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.oc-usage-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.oc-usage-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.oc-usage-card--compact .oc-usage-windows {
+  gap: 7px;
+}
+
+.oc-usage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oc-usage-row__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.oc-usage-row__label {
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 500;
+}
+
+.oc-usage-row__value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc-usage-row__value--ok { color: #6ee7b7; }
+.oc-usage-row__value--warn { color: #fcd34d; }
+.oc-usage-row__value--low { color: #fca5a5; }
+
+.oc-usage-bar {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.oc-usage-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.oc-usage-bar__fill--ok { background: linear-gradient(90deg, #10b981, #34d399); }
+.oc-usage-bar__fill--warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.oc-usage-bar__fill--low { background: linear-gradient(90deg, #ef4444, #f87171); }
+
+.oc-usage-row__meta {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.oc-usage-credits {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.oc-usage-empty,
+.oc-usage-error {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.oc-usage-error {
+  color: #fca5a5;
+}
+
+.prompt-model-usage-wrap {
+  padding: 6px 8px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
 .oc-alert--success {
   background: rgba(16, 185, 129, 0.14);
   border: 1px solid rgba(16, 185, 129, 0.3);
