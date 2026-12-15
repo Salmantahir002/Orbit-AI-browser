@@ -1,5 +1,5 @@
 /** Main-process provider storage and runtime credential operations. */
-import type { ActiveProviderInfo, AntigravityStatus, ClaudeCodeStatus, ClientProviderConfig, CodexUsageSnapshot, ModelInfo, SignInResult, SignInStart, TestConnectionResult } from '../types/providerTypes'
+import type { ActiveProviderInfo, ClaudeCodeStatus, ClientProviderConfig, CodexUsageSnapshot, ModelInfo, SignInResult, SignInStart, TestConnectionResult } from '../types/providerTypes'
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api/v1'
 
@@ -58,14 +58,17 @@ export async function startClaudeCodeSignIn(): Promise<SignInResult> {
   return providersBridge().claudeCodeSignIn()
 }
 
-/** Whether the local Antigravity CLI (`agy`) is installed and signed in (no token is read). */
-export async function getAntigravityStatus(): Promise<AntigravityStatus> {
-  return providersBridge().antigravityStatus()
+/** Starts the Antigravity Google OAuth sign-in and returns its browser address. */
+export async function startAntigravitySignIn(): Promise<SignInStart> {
+  return providersBridge().antigravitySignIn()
 }
 
-/** Opens the official `agy login` in a terminal window. */
-export async function startAntigravitySignIn(): Promise<SignInResult> {
-  return providersBridge().antigravitySignIn()
+export async function waitForAntigravitySignIn(): Promise<SignInResult> {
+  return providersBridge().antigravitySignInWait()
+}
+
+export async function cancelAntigravitySignIn(): Promise<void> {
+  await providersBridge().antigravityCancel()
 }
 
 /** Starts the OpenAI OAuth PKCE sign-in for Codex (opening the default browser) and returns its address. */

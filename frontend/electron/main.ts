@@ -17,13 +17,14 @@ import {
 
 import { providerSecureStore, type ProviderSaveRequest } from './providerSecureStore.js'
 import {
-  antigravityStatus,
+  beginAntigravitySignIn,
+  awaitAntigravitySignIn,
+  cancelAntigravitySignIn,
   awaitOpenAICodexSignIn,
   beginOpenAICodexSignIn,
   cancelOpenAICodexSignIn,
   claudeCodeStatus,
   copyOpenAICodexSignInLink,
-  launchAntigravitySignIn,
   launchClaudeCodeSignIn,
 } from './subscriptionAuth.js'
 import { BrowserUIController } from './browserUIController.js'
@@ -539,8 +540,9 @@ function requireProviderShell(event: IpcMainInvokeEvent) {
 }
 ipcMain.handle('providers:claude-code-status', (event) => { requireProviderShell(event); return claudeCodeStatus() })
 ipcMain.handle('providers:claude-code-sign-in', (event) => { requireProviderShell(event); return launchClaudeCodeSignIn() })
-ipcMain.handle('providers:antigravity-status', (event) => { requireProviderShell(event); return antigravityStatus() })
-ipcMain.handle('providers:antigravity-sign-in', (event) => { requireProviderShell(event); return launchAntigravitySignIn() })
+ipcMain.handle('providers:antigravity-sign-in', (event) => { requireProviderShell(event); return beginAntigravitySignIn() })
+ipcMain.handle('providers:antigravity-sign-in-wait', (event) => { requireProviderShell(event); return awaitAntigravitySignIn() })
+ipcMain.handle('providers:antigravity-cancel', (event) => { requireProviderShell(event); cancelAntigravitySignIn(); return { ok: true } })
 ipcMain.handle('providers:openai-codex-sign-in', (event) => { requireProviderShell(event); return beginOpenAICodexSignIn() })
 ipcMain.handle('providers:openai-codex-sign-in-result', (event) => { requireProviderShell(event); return awaitOpenAICodexSignIn() })
 ipcMain.handle('providers:openai-codex-copy-link', (event) => { requireProviderShell(event); return copyOpenAICodexSignInLink() })
@@ -602,7 +604,10 @@ app.whenReady().then(async () => {
 })
 
 app.on('will-quit', () => {
-  void providerSecureStore.persistRotatedCodexCredentials().finally(() => stopBackend())
+  void Promise.all([
+    providerSecureStore.persistRotatedCodexCredentials(),
+    providerSecureStore.persistRotatedAntigravityCredentials(),
+  ]).finally(() => stopBackend())
 })
 
 app.on('window-all-closed', () => {

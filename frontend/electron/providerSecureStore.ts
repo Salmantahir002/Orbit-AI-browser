@@ -7,8 +7,8 @@ import type { TranscribeModel } from './aiAudioTypes.js'
 
 export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini' | 'claude_code' | 'antigravity' | 'openai_codex'
 
-/** Claude Code and Antigravity keep their own logins (official CLIs); Orbit stores no secret for them. */
-const KEYLESS_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity']
+/** Claude Code keeps its login in the official CLI; OAuth providers are encrypted here. */
+const KEYLESS_TYPES: readonly ProviderType[] = ['claude_code']
 const SUBSCRIPTION_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity', 'openai_codex']
 const isKeyless = (type: ProviderType) => KEYLESS_TYPES.includes(type)
 type ModelInfo = { id: string; name: string; description?: string }
@@ -399,6 +399,7 @@ export class ProviderSecureStore {
     const subscription = SUBSCRIPTION_TYPES.includes(config.provider_type)
     if (!apiKey && !isKeyless(config.provider_type)) {
       if (config.provider_type === 'openai_codex') throw new Error('Sign in with OpenAI first.')
+      if (config.provider_type === 'antigravity') throw new Error(stored?.encrypted_api_key ? UNAVAILABLE_MESSAGE : 'Sign in with Google first.')
       throw new Error(stored?.encrypted_api_key ? UNAVAILABLE_MESSAGE : 'Enter an API key to continue.')
     }
     let detail = ''
@@ -420,6 +421,7 @@ export class ProviderSecureStore {
       if (config.provider_type === 'openai_codex') {
         void this.persistRotatedCodexCredentials()
       }
+      if (config.provider_type === 'antigravity') await this.persistRotatedAntigravityCredentials()
       return result
     } catch {
       throw new Error(detail || 'Could not connect to the provider. Check your API key and connection, then try again.')
@@ -465,6 +467,40 @@ export class ProviderSecureStore {
         }
       } catch {
         // Best-effort persistence; backend still holds the rotated session in memory.
+      }
+    }
+  }
+
+  /** Persist an Antigravity refresh-token rotation or newly discovered Cloud Code project. */
+  async persistRotatedAntigravityCredentials(backendUrl = 'http://127.0.0.1:8000/api/v1'): Promise<void> {
+    const data = this.load()
+    const providers = Object.values(data.providers).filter((provider) => provider.provider_type === 'antigravity')
+    for (const provider of providers) {
+      const credential = this.keyFor(provider)
+      if (!credential) continue
+      try {
+        const response = await fetch(`${backendUrl}/providers/oauth/antigravity/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential }),
+          signal: AbortSignal.timeout(3_000),
+        })
+        if (!response.ok) continue
+        const body = (await response.json()) as { rotated?: boolean; credential?: string; email?: string; plan_type?: string }
+        if (body.rotated && body.credential) {
+          this.saveProvider({
+            id: provider.id,
+            name: provider.name,
+            provider_type: 'antigravity',
+            api_key: body.credential,
+            account: body.email ?? provider.account,
+            plan: body.plan_type ?? provider.plan,
+            selected_model: provider.selected_model,
+            models: provider.models,
+          })
+        }
+      } catch {
+        // Best effort; the backend can continue using its in-memory session.
       }
     }
   }

@@ -64,14 +64,6 @@ export const ClaudeCodeStatusSchema = Type.Object({
   binary: Type.Optional(Type.String()),
 })
 
-export const AntigravityStatusSchema = Type.Object({
-  installed: Type.Boolean(),
-  logged_in: Type.Boolean(),
-  email: Type.Optional(Type.String()),
-  subscription_type: Type.Optional(Type.String()),
-  binary: Type.Optional(Type.String()),
-})
-
 export const OpenAICodexAuthorizeRequestSchema = Type.Object({
   code_challenge: Type.String({ minLength: 43, maxLength: 128 }),
   state: Type.String({ minLength: 16, maxLength: 512 }),
@@ -136,6 +128,37 @@ export const OpenAICodexUsageResponseSchema = Type.Object({
   fetched_at: Type.String(),
 })
 
+export const AntigravityAuthorizeRequestSchema = Type.Object({
+  code_challenge: Type.String({ minLength: 43, maxLength: 128 }),
+  state: Type.String({ minLength: 16, maxLength: 512 }),
+})
+
+export const AntigravityAuthorizeResponseSchema = Type.Object({
+  url: Type.String(),
+  redirect_uri: Type.String(),
+})
+
+export const AntigravityExchangeRequestSchema = Type.Object({
+  code: Type.String({ minLength: 1, maxLength: 4096 }),
+  code_verifier: Type.String({ minLength: 43, maxLength: 128 }),
+})
+
+export const AntigravityExchangeResponseSchema = Type.Object({
+  credential: Type.String(),
+  email: Type.Optional(Type.String()),
+})
+
+export const AntigravitySyncRequestSchema = Type.Object({
+  credential: Type.String({ minLength: 1, maxLength: 16384 }),
+})
+
+export const AntigravitySyncResponseSchema = Type.Object({
+  rotated: Type.Boolean(),
+  credential: Type.Optional(Type.String()),
+  email: Type.Optional(Type.String()),
+  plan_type: Type.Optional(Type.String()),
+})
+
 export type ProviderConfigRequest = Static<typeof ProviderConfigRequestSchema>
 export type FetchModelsResponse = Static<typeof FetchModelsResponseSchema>
 export type TestConnectionResponse = Static<typeof TestConnectionResponseSchema>
@@ -145,3 +168,6 @@ export type OpenAICodexAuthorizeRequest = Static<typeof OpenAICodexAuthorizeRequ
 export type OpenAICodexExchangeRequest = Static<typeof OpenAICodexExchangeRequestSchema>
 export type OpenAICodexSyncRequest = Static<typeof OpenAICodexSyncRequestSchema>
 export type OpenAICodexUsageRequest = Static<typeof OpenAICodexUsageRequestSchema>
+export type AntigravityAuthorizeRequest = Static<typeof AntigravityAuthorizeRequestSchema>
+export type AntigravityExchangeRequest = Static<typeof AntigravityExchangeRequestSchema>
+export type AntigravitySyncRequest = Static<typeof AntigravitySyncRequestSchema>

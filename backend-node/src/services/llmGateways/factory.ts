@@ -133,7 +133,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     base_url: '',
     is_custom: false,
     requires_base_url: false,
-    description: 'Your Google Antigravity plan through the official Antigravity CLI (agy); no API key',
+    description: 'Your Google Antigravity plan through browser OAuth and Google Cloud Code; no CLI or API key',
   },
   {
     id: 'openai-codex',

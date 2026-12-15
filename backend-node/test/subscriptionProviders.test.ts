@@ -1,4 +1,4 @@
-// Subscription providers: Claude Code (official CLI bridge), Google Antigravity (official `agy` CLI bridge), and OpenAI Codex (OAuth).
+// Subscription providers: Claude Code (official CLI bridge), Google Antigravity (OAuth), and OpenAI Codex (OAuth).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,11 +10,17 @@ import { createGateway } from '../src/services/llmGateways/factory.js'
 import { ClaudeCodeGateway, buildClaudePrompt } from '../src/services/llmGateways/claudeCode.js'
 import {
   AntigravityGateway,
-  buildAgyPrompt,
-  parseAgyModelsOutput,
-  parseAgyOutput,
+  buildAntigravityRequest,
+  parseAntigravityModels,
 } from '../src/services/llmGateways/antigravity.js'
-import { agyWorkDir, cleanAgyEnv, resetAgyBinaryCache } from '../src/services/antigravity/antigravityCli.js'
+import {
+  ANTIGRAVITY_REDIRECT_URI,
+  ANTIGRAVITY_OAUTH_CLIENT_SECRET,
+  buildAntigravityAuthorizeUrl,
+  exchangeAntigravityAuthorizationCode,
+  getRotatedAntigravityCredential,
+  serializeAntigravityCredential,
+} from '../src/services/antigravity/antigravityAuth.js'
 import {
   OpenAICodexGateway,
   buildCodexResponsesRequest,
@@ -43,7 +49,6 @@ import { LlmProviderManager, PlannerProviderError, llmProviderManager } from '..
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const FAKE_SCRIPT = path.join(here, 'fixtures', 'fake-claude', 'fake-claude.mjs')
-const FAKE_AGY_SCRIPT = path.join(here, 'fixtures', 'fake-agy', 'fake-agy.mjs')
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
@@ -53,9 +58,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('credentials', () => {
-  it('claude_code and antigravity need no key; openai_codex needs its OAuth credential', () => {
+  it('Claude Code is keyless; OAuth providers need their encrypted credential bundle', () => {
     expect(providerHasCredentials({ provider_type: 'claude_code', api_key: '' })).toBe(true)
-    expect(providerHasCredentials({ provider_type: 'antigravity', api_key: '' })).toBe(true)
+    expect(providerHasCredentials({ provider_type: 'antigravity', api_key: '' })).toBe(false)
+    expect(providerHasCredentials({ provider_type: 'antigravity', api_key: '{"refresh_token":"rt"}' })).toBe(true)
     expect(providerHasCredentials({ provider_type: 'openai_codex', api_key: '' })).toBe(false)
     expect(providerHasCredentials({ provider_type: 'openai_codex', api_key: '{"refresh_token":"rt"}' })).toBe(true)
     expect(providerHasCredentials({ provider_type: 'openai_compatible', api_key: '' })).toBe(false)
@@ -255,9 +261,10 @@ describe('ClaudeCodeGateway against a fake CLI', () => {
   })
 })
 
+/* Removed Antigravity CLI tests: the provider no longer starts or requires `agy`.
 // ---------------------------------------------------------------- Antigravity CLI (`agy`)
 
-describe('Antigravity CLI parsing and environment', () => {
+describe.skip('Antigravity CLI parsing and environment (removed)', () => {
   it('strips inherited Gemini/Google API key overrides while keeping PATH', () => {
     const env = cleanAgyEnv({
       PATH: '/bin',
@@ -347,7 +354,7 @@ describe('Antigravity CLI parsing and environment', () => {
   })
 })
 
-describe('AntigravityGateway against a fake `agy` CLI', () => {
+describe.skip('AntigravityGateway against a fake `agy` CLI (removed)', () => {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit fake agy '))
   const saved = { ...process.env }
 
@@ -364,7 +371,6 @@ describe('AntigravityGateway against a fake `agy` CLI', () => {
   })
 
   beforeEach(() => {
-    resetAgyBinaryCache()
     delete process.env.FAKE_AGY_FAIL
     delete process.env.FAKE_AGY_LOGGED_OUT
     delete process.env.FAKE_AGY_MODELS_JSON
@@ -372,7 +378,6 @@ describe('AntigravityGateway against a fake `agy` CLI', () => {
 
   afterAll(() => {
     process.env = saved
-    resetAgyBinaryCache()
     fs.rmSync(binDir, { recursive: true, force: true })
   })
 
@@ -510,13 +515,298 @@ describe('AntigravityGateway against a fake `agy` CLI', () => {
     const env = { ...process.env, PATH: '', Path: '', USERPROFILE: binDir, HOME: binDir, LOCALAPPDATA: binDir }
     const original = process.env
     process.env = env
-    resetAgyBinaryCache()
     try {
       await expect(gateway().listModels()).rejects.toThrow(/not installed/)
     } finally {
       process.env = original
       process.env.ORBIT_ANTIGRAVITY_PATH = path.join(binDir, process.platform === 'win32' ? 'agy.cmd' : 'agy')
     }
+  })
+})
+*/
+
+describe('Antigravity OAuth Cloud Code gateway', () => {
+  const credential = serializeAntigravityCredential({
+    refresh_token: 'ag-refresh',
+    access_token: 'ag-access',
+    expires_at: Date.now() + 3_600_000,
+    project_id: 'aicode-consumers',
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('parses Cloud Code model maps and builds a text-only Gemini request', () => {
+    expect(parseAntigravityModels({ models: {
+      'gemini-4-hydrogen-high': { model: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)' },
+      'gemini-3-image': { model: 'gemini-3-image', displayName: 'Image' },
+    } })).toEqual([{ id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined }])
+    const request = buildAntigravityRequest([
+      { role: 'system', content: 'Be concise.' },
+      { role: 'user', content: 'hello' },
+    ], [{ name: 'shot.png', type: 'image/png', data: '', isImage: true }])
+    expect(request.system).toBe('Be concise.')
+    expect(request.contents[0]!.parts[0]!.text).toContain('shot.png')
+    expect(request.contents[0]!.parts[0]!.text).toContain('hello')
+  })
+
+  it('hides unnamed/internal placeholders and deduplicates duplicate display labels', () => {
+    expect(parseAntigravityModels({ models: {
+      MODEL_PLACEHOLDER_M322: {},
+      MODEL_PLACEHOLDER_M578: { displayName: '', isInternal: true },
+      'gemini-3.5-flash-lite': { displayName: 'Gemini 3.5 Flash Lite' },
+      'MODEL_PLACEHOLDER_M28': { displayName: 'Gemini 3.5 Flash Lite' },
+      'claude-sonnet-5-5': { display_name: 'Claude Sonnet 5.5' },
+    } })).toEqual([
+      { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', description: undefined },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', description: undefined },
+    ])
+  })
+
+  it('uses the tier-specific Antigravity picker order instead of auxiliary Cloud Code models', () => {
+    expect(parseAntigravityModels({
+      models: {
+        'nano-banana-3': { displayName: 'Nano Banana 3' },
+        'gemini-3.5-flash-lite': { displayName: 'Gemini 3.5 Flash Lite' },
+        'gemini-4-hydrogen-low': { displayName: 'Gemini 4 Hydrogen (Low)' },
+        'gemini-4-hydrogen-medium': { displayName: 'Gemini 4 Hydrogen (Medium)' },
+        'gemini-4-hydrogen-high': { displayName: 'Gemini 4 Hydrogen (High)' },
+        'gemini-4-hydrogen-xhigh': { displayName: 'Gemini 4 Hydrogen (Extra)' },
+        MODEL_PLACEHOLDER_M525: { displayName: 'Gemini 4 Hydrogen (High)' },
+      },
+      agentModelSorts: [{ groups: [{ modelIds: [
+        'gemini-4-hydrogen-low',
+        'gemini-4-hydrogen-medium',
+        'gemini-4-hydrogen-high',
+        'gemini-4-hydrogen-xhigh',
+      ] }] }],
+      tieredModelIds: { flashLite: ['gemini-3.5-flash-lite'] },
+    })).toEqual([
+      { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)', description: undefined },
+      { id: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)', description: undefined },
+      { id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined },
+      { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (Extra)', description: undefined },
+    ])
+
+    expect(parseAntigravityModels({
+      models: { 'gemini-4-hydrogen-high': { model: 'MODEL_PLACEHOLDER_M525', displayName: 'Gemini 4 Hydrogen (High)' } },
+      agentModelSorts: [{ groups: [{ modelIds: ['MODEL_PLACEHOLDER_M525'] }] }],
+    })).toEqual([{ id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined }])
+
+    expect(parseAntigravityModels({
+      models: {},
+      agentModelSorts: [{ groups: [{ modelIds: ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-xhigh'] }] }],
+    })).toEqual([
+      { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)', description: undefined },
+      { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (Extra)', description: undefined },
+    ])
+  })
+
+  it('lists models and sends Cloud Code generateContent without starting agy', async () => {
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.endsWith('fetchAvailableModels')) return jsonResponse({ models: { 'gemini-4-hydrogen-high': { model: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)' } } })
+      if (url.endsWith('generateContent')) return jsonResponse({ response: {
+        candidates: [{ content: { parts: [{ text: 'direct reply' }] } }],
+        usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3, totalTokenCount: 10 },
+      } })
+      throw new Error(`unexpected URL ${url}; body=${String(init?.body)}`)
+    }))
+    const gateway = new AntigravityGateway(defaultProviderConfig({ id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity', api_key: credential, selected_model: 'gemini-4-hydrogen-high' }))
+    expect(await gateway.listModels()).toEqual([{ id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined }])
+    const result = await gateway.chatCompletion([{ role: 'user', content: 'hello' }])
+    expect(result).toMatchObject({ response: 'direct reply', usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 } })
+    expect(calls).toEqual(expect.arrayContaining([
+      'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels',
+      'https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent',
+    ]))
+  })
+
+  it('builds the hosted Google OAuth URL with PKCE parameters', () => {
+    const url = new URL(buildAntigravityAuthorizeUrl({ codeChallenge: 'x'.repeat(43), state: 's'.repeat(24) }))
+    expect(url.origin).toBe('https://accounts.google.com')
+    expect(url.searchParams.get('redirect_uri')).toBe(ANTIGRAVITY_REDIRECT_URI)
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+    expect(url.searchParams.get('scope')).toContain('aicode')
+  })
+
+  it('sends the installed Antigravity OAuth client secret when exchanging and refreshing tokens', async () => {
+    const calls: RequestInit[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      calls.push(init ?? {})
+      return jsonResponse({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 })
+    }))
+    await exchangeAntigravityAuthorizationCode({ code: 'code', codeVerifier: 'verifier' }).catch(() => undefined)
+    const body = new URLSearchParams(String(calls[0]?.body ?? ''))
+    expect(body.get('client_secret')).toBe(ANTIGRAVITY_OAUTH_CLIENT_SECRET)
+  })
+
+  it('parses object-shaped agentModelSorts, named placeholder tiers, and disabled-sort fallbacks', () => {
+    expect(parseAntigravityModels({
+      models: {
+        'gemini-4-argon-medium': { displayName: 'Gemini 4 Argon' },
+        'gemini-3.5-flash-lite': { displayName: 'Gemini 3.5 Flash Lite' },
+      },
+      agentModelSorts: {
+        recommended: {
+          id: 'recommended-sort',
+          displayName: 'Recommended',
+          groups: [{ id: 'primary', modelIds: ['gemini-4-argon-medium'] }],
+        },
+      },
+    })).toEqual([{ id: 'gemini-4-argon-medium', name: 'Gemini 4 Argon (Medium)', description: undefined }])
+
+    expect(parseAntigravityModels({
+      models: {
+        MODEL_PLACEHOLDER_M26: { displayName: 'Claude Sonnet 4.6' },
+        MODEL_PLACEHOLDER_M322: {},
+        MODEL_PLACEHOLDER_M578: { displayName: 'Hidden', isInternal: true },
+      },
+    })).toEqual([{ id: 'MODEL_PLACEHOLDER_M26', name: 'Claude Sonnet 4.6', description: undefined }])
+
+    expect(parseAntigravityModels({
+      models: {
+        'retired-sort-only': { displayName: 'Retired', disabled: true },
+        'gemini-3.5-flash': { displayName: 'Gemini 3.5 Flash' },
+      },
+      agentModelSorts: [{ groups: [{ modelIds: ['retired-sort-only'] }] }],
+    })).toEqual([{ id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', description: undefined }])
+  })
+
+  it('falls back across Cloud Code endpoints and empty-project payloads for different account tiers', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const body = String(init?.body ?? '')
+      calls.push({ url, body })
+      if (url.endsWith('loadCodeAssist')) {
+        return jsonResponse({ cloudaicompanionProject: 'free-proj' })
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels') {
+        return jsonResponse({ models: {} })
+      }
+      if (url === 'https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels') {
+        return jsonResponse({
+          models: { 'gemini-3.5-pro': { displayName: 'Gemini 3.5 Pro' } },
+        })
+      }
+      if (url === 'https://cloudcode-pa.googleapis.com/v1internal:generateContent') {
+        return jsonResponse({
+          response: { candidates: [{ content: { parts: [{ text: 'from prod' }] } }] },
+        })
+      }
+      throw new Error(`unexpected URL ${url}`)
+    }))
+    const tierCred = serializeAntigravityCredential({
+      refresh_token: 'ag-refresh-fallback',
+      access_token: 'ag-access-fallback',
+      expires_at: Date.now() + 3_600_000,
+      project_id: 'free-proj',
+    })
+    const gateway = new AntigravityGateway(defaultProviderConfig({ id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity', api_key: tierCred, selected_model: 'gemini-3.5-pro' }))
+    expect(await gateway.listModels()).toEqual([{ id: 'gemini-3.5-pro', name: 'Gemini 3.5 Pro', description: undefined }])
+    const chat = await gateway.chatCompletion([{ role: 'user', content: 'hi' }])
+    expect(chat.response).toBe('from prod')
+    expect(calls.some((c) => c.url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels' && c.body === '{}')).toBe(true)
+    expect(calls.some((c) => c.url === 'https://cloudcode-pa.googleapis.com/v1internal:generateContent')).toBe(true)
+  })
+
+  it('refreshes stale cloudcode project on daily-cloudcode-pa before falling back and keeps all Hydrogen thinking levels', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const body = JSON.parse(String(init?.body ?? '{}')) as { project?: string }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist') {
+        return jsonResponse({
+          cloudaicompanionProject: 'agy-free-proj',
+          currentTier: { id: 'free-tier', name: 'Free' },
+        })
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels') {
+        if (body.project !== 'agy-free-proj') return jsonResponse({ models: {} })
+        return jsonResponse({
+          models: {
+            'gemini-4-hydrogen-low': { displayName: 'Gemini 4 Hydrogen' },
+            'gemini-4-hydrogen-medium': { displayName: 'Gemini 4 Hydrogen' },
+            'gemini-4-hydrogen-high': { displayName: 'Gemini 4 Hydrogen' },
+            'gemini-4-hydrogen-xhigh': { displayName: 'Gemini 4 Hydrogen' },
+          },
+          agentModelSorts: [{ groups: [{ modelIds: [
+            'gemini-4-hydrogen-low',
+            'gemini-4-hydrogen-medium',
+            'gemini-4-hydrogen-high',
+            'gemini-4-hydrogen-xhigh',
+          ] }] }],
+        })
+      }
+      if (url === 'https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels') {
+        return jsonResponse({
+          models: {
+            'gemini-3.5-flash-lite': { displayName: 'Gemini 3.5 Flash Lite' },
+          },
+        })
+      }
+      throw new Error(`unexpected URL ${url}`)
+    }))
+    const staleCred = serializeAntigravityCredential({
+      refresh_token: 'ag-refresh-free',
+      access_token: 'ag-access-free',
+      expires_at: Date.now() + 3_600_000,
+      project_id: 'stale-cloudcode-proj',
+    })
+    const gateway = new AntigravityGateway(defaultProviderConfig({ id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity', api_key: staleCred }))
+    expect(await gateway.listModels()).toEqual([
+      { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)', description: undefined },
+      { id: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)', description: undefined },
+      { id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined },
+      { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (Extra)', description: undefined },
+    ])
+  })
+
+  it('onboards via allowedTiers LRO polling and persists detected tier plan', async () => {
+    const onboardBodies: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist') {
+        return jsonResponse({
+          allowedTiers: [
+            { id: 'free-tier' },
+            { id: 'g1-pro-tier', isDefault: true },
+          ],
+          paidTier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+        })
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:onboardUser') {
+        onboardBodies.push(String(init?.body ?? ''))
+        return jsonResponse({ name: 'operations/onboard-123', done: false })
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal/operations/onboard-123') {
+        return jsonResponse({ done: true, response: { cloudaicompanionProject: { id: 'pro-proj-1' } } })
+      }
+      if (url === 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels') {
+        return jsonResponse({
+          models: { 'gemini-4-hydrogen-high': { displayName: 'Gemini 4 Hydrogen (High)' } },
+          agentModelSorts: [{ groups: [{ modelIds: ['gemini-4-hydrogen-high'] }] }],
+        })
+      }
+      throw new Error(`unexpected URL ${url}`)
+    }))
+
+    const freshCred = serializeAntigravityCredential({
+      refresh_token: 'ag-refresh-pro',
+      access_token: 'ag-access-pro',
+      expires_at: Date.now() + 3_600_000,
+    })
+    const gateway = new AntigravityGateway(defaultProviderConfig({ id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity', api_key: freshCred }))
+    const models = await gateway.listModels()
+    expect(models).toEqual([{ id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: undefined }])
+    expect(JSON.parse(onboardBodies[0]!)).toMatchObject({ tierId: 'g1-pro-tier' })
+    const rotated = getRotatedAntigravityCredential(freshCred)
+    expect(rotated.rotated).toBe(true)
+    expect(rotated.planType).toBe('g1-pro-tier')
+    expect(rotated.projectId).toBe('pro-proj-1')
   })
 })
 
@@ -526,17 +816,16 @@ describe('subscription routes', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    resetAgyBinaryCache()
   })
 
-  it('lets claude_code and antigravity fetch models without an API key', async () => {
+  it('lets Claude Code fetch models without a key and requires OAuth for Antigravity', async () => {
     const app = await buildApp()
     const spy = vi.spyOn(LlmProviderManager.prototype, 'listModelsForConfig').mockResolvedValue([{ id: 'opus', name: 'Opus' }])
     const res1 = await app.inject({ method: 'POST', url: '/api/v1/providers/models', payload: { id: 'claude-code', name: 'Claude Code', provider_type: 'claude_code' } })
     expect(res1.statusCode).toBe(200)
     expect(res1.json()).toEqual({ provider_id: 'claude-code', models: [{ id: 'opus', name: 'Opus' }], count: 1 })
 
-    const res2 = await app.inject({ method: 'POST', url: '/api/v1/providers/models', payload: { id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity' } })
+    const res2 = await app.inject({ method: 'POST', url: '/api/v1/providers/models', payload: { id: 'antigravity', name: 'Antigravity', provider_type: 'antigravity', api_key: '{"refresh_token":"rt"}' } })
     expect(res2.statusCode).toBe(200)
     expect(spy).toHaveBeenCalledTimes(2)
     await app.close()

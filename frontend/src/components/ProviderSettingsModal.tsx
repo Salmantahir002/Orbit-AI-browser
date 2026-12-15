@@ -124,7 +124,7 @@ const SUPPORTED_CATALOG: ProviderCatalogItem[] = [
   {
     id: 'antigravity',
     name: 'Google Antigravity (subscription)',
-    description: 'Use your Google Antigravity plan through the official Antigravity CLI (agy). No API key',
+    description: 'Use your Google Antigravity plan through browser OAuth and Google Cloud Code. No CLI or API key',
     providerType: 'antigravity',
   },
   {
@@ -245,10 +245,11 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
   const isSubscription = isSubscriptionProvider(connectProtocol)
 
   // What is missing before this provider can be used: '' when ready. Claude
-  // Claude Code and Antigravity CLI keep their own logins; OpenAI Codex needs its OAuth sign-in.
+  // Claude Code keeps its CLI login; Antigravity and Codex use OAuth sign-in.
   const credentialError = (existing: ClientProviderConfig | undefined, missingKeyMessage: string) => {
-    if (connectProtocol === 'claude_code' || connectProtocol === 'antigravity') return ''
+    if (connectProtocol === 'claude_code') return ''
     if (connectProtocol === 'openai_codex') return existing?.has_key ? '' : 'Sign in with OpenAI first.'
+    if (connectProtocol === 'antigravity') return existing?.has_key ? '' : 'Sign in with Google first.'
     return connectApiKey.trim() || existing?.has_key ? '' : missingKeyMessage
   }
 
@@ -423,6 +424,7 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
         message: `Successfully fetched ${models.length} model${models.length === 1 ? '' : 's'}. Ready to connect.`,
         models,
       })
+      if (connectProtocol === 'antigravity') void refreshData()
     } catch (err) {
       setFormError(errorMessage(err) || 'Failed to fetch models')
       setFetchedModels([])
@@ -490,6 +492,7 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                 : models[0].id,
           )
         }
+        if (connectProtocol === 'antigravity') void refreshData()
       }
     } catch (err) {
       setTestResult({
@@ -950,7 +953,7 @@ export function ProviderSettingsModal({ isOpen, onClose, onProviderChanged }: Pr
                                 <span className="oc-provider-name">{provider.name}</span>
                                 <span className="oc-badge">{
                                   provider.provider_type === 'claude_code' ? 'Claude Code login'
-                                    : provider.provider_type === 'antigravity' ? 'Antigravity CLI login'
+                                    : provider.provider_type === 'antigravity' ? 'Antigravity OAuth'
                                       : provider.provider_type === 'openai_codex'
                                         ? (provider.key_storage === 'unavailable'
                                           ? 'Sign in again'

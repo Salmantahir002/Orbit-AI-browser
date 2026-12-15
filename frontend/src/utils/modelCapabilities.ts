@@ -32,7 +32,7 @@ export function getModelCapabilities(
     }
   }
 
-  // 0. Google Antigravity runs through the `agy` CLI, whose headless mode takes
+  // 0. Google Antigravity Cloud Code currently takes
   //    text only: files are sent as extracted text, images cannot be sent at all.
   if (rawProvider === 'antigravity') {
     return {
@@ -41,7 +41,7 @@ export function getModelCapabilities(
       modelId: rawId,
       modelName: displayName,
       providerId: 'antigravity',
-      warningReason: `${displayName} runs through the Antigravity CLI, which cannot send images. Text files and documents still work.`,
+      warningReason: `${displayName} runs through Antigravity Cloud Code, which currently cannot send images. Text files and documents still work.`,
     }
   }
 

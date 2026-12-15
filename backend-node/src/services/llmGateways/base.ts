@@ -5,11 +5,11 @@ export type ProviderType = 'openai_compatible' | 'anthropic' | 'gemini' | 'claud
 
 /**
  * Subscription providers that sign in with the user's own account instead of
- * an API key. `claude_code` and `antigravity` keep no secret in Orbit at all
- * (the official `claude` and `agy` CLIs hold their own logins); `openai_codex`
- * carries its OAuth credentials in `api_key`, obtained by the Electron sign-in flow.
+ * an API key. `claude_code` keeps its login in the official Claude CLI;
+ * `antigravity` and `openai_codex` carry OAuth credential bundles in `api_key`,
+ * obtained by the Electron sign-in flow.
  */
-export const KEYLESS_PROVIDER_TYPES: readonly ProviderType[] = ['claude_code', 'antigravity']
+export const KEYLESS_PROVIDER_TYPES: readonly ProviderType[] = ['claude_code']
 
 /** True when the configuration carries whatever credential its provider needs. */
 export function providerHasCredentials(config: Pick<ProviderConfig, 'provider_type' | 'api_key'> | null | undefined): boolean {

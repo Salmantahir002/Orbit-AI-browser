@@ -20,14 +20,6 @@ export interface ClaudeCodeStatus {
   binary?: string
 }
 
-export interface AntigravityStatus {
-  installed: boolean
-  logged_in: boolean
-  email?: string
-  subscription_type?: string
-  binary?: string
-}
-
 export interface SignInStart {
   ok: boolean
   /** OAuth sign-in address; it works in any browser on this computer. */

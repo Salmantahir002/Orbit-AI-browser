@@ -3,7 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import { RUNTIME_INVOKE_CHANNEL } from './browserRuntime/runtimeContract.js'
 import type { BrowserUIBridge, BrowserSnapshot, OverlayState, BrowserCommand, DownloadEntry, UpdateState, ConnectionInfo } from './browserUITypes.js'
 import type { ClientProviderView, CodexUsageSnapshot, ProviderSaveRequest, ProviderConnectionResult } from './providerSecureStore.js'
-import type { AntigravityStatus, ClaudeCodeStatus, SignInResult, SignInStart } from './subscriptionAuth.js'
+import type { ClaudeCodeStatus, SignInResult, SignInStart } from './subscriptionAuth.js'
 
 function subscribe<T>(channel: string, listener: (value: T) => void) {
   const handler = (_event: IpcRendererEvent, payload: T) => listener(payload)
@@ -136,11 +136,12 @@ const electronAPI = {
     setActive: (payload: { id: string | null; selected_model?: string }) =>
       ipcRenderer.invoke('providers:set-active', payload) as Promise<{ ok: boolean }>,
     getActive: () => ipcRenderer.invoke('providers:get-active') as Promise<ClientProviderView | null>,
-    // Subscription providers: no API key or token crosses this bridge in either direction.
+    // Subscription providers: credentials are kept in main; only sign-in state crosses this bridge.
     claudeCodeStatus: () => ipcRenderer.invoke('providers:claude-code-status') as Promise<ClaudeCodeStatus>,
     claudeCodeSignIn: () => ipcRenderer.invoke('providers:claude-code-sign-in') as Promise<SignInResult>,
-    antigravityStatus: () => ipcRenderer.invoke('providers:antigravity-status') as Promise<AntigravityStatus>,
-    antigravitySignIn: () => ipcRenderer.invoke('providers:antigravity-sign-in') as Promise<SignInResult>,
+    antigravitySignIn: () => ipcRenderer.invoke('providers:antigravity-sign-in') as Promise<SignInStart>,
+    antigravitySignInWait: () => ipcRenderer.invoke('providers:antigravity-sign-in-wait') as Promise<SignInResult>,
+    antigravityCancel: () => ipcRenderer.invoke('providers:antigravity-cancel') as Promise<{ ok: boolean }>,
     // Starts the OpenAI Codex OAuth sign-in and returns its address; the result is read separately.
     openaiCodexSignIn: () => ipcRenderer.invoke('providers:openai-codex-sign-in') as Promise<SignInStart>,
     openaiCodexSignInResult: () => ipcRenderer.invoke('providers:openai-codex-sign-in-result') as Promise<SignInResult>,

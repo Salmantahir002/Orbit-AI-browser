@@ -4,7 +4,12 @@ import type { FastifyInstance } from 'fastify'
 import { ErrorResponseSchema } from '../schemas/common.js'
 import {
   ActiveProviderInfoSchema,
-  AntigravityStatusSchema,
+  AntigravityAuthorizeRequestSchema,
+  AntigravityAuthorizeResponseSchema,
+  AntigravityExchangeRequestSchema,
+  AntigravityExchangeResponseSchema,
+  AntigravitySyncRequestSchema,
+  AntigravitySyncResponseSchema,
   ClaudeCodeStatusSchema,
   FetchModelsResponseSchema,
   OpenAICodexAuthorizeRequestSchema,
@@ -22,10 +27,18 @@ import {
   type OpenAICodexExchangeRequest,
   type OpenAICodexSyncRequest,
   type OpenAICodexUsageRequest,
+  type AntigravityAuthorizeRequest,
+  type AntigravityExchangeRequest,
+  type AntigravitySyncRequest,
   type ProviderConfigRequest,
 } from '../schemas/provider.schemas.js'
 import { providerHasCredentials, type ProviderConfig } from '../services/llmGateways/base.js'
-import { agyAuthStatus } from '../services/antigravity/antigravityCli.js'
+import {
+  ANTIGRAVITY_REDIRECT_URI,
+  buildAntigravityAuthorizeUrl,
+  exchangeAntigravityAuthorizationCode,
+  getRotatedAntigravityCredential,
+} from '../services/antigravity/antigravityAuth.js'
 import {
   OPENAI_CODEX_REDIRECT_URI,
   buildCodexAuthorizeUrl,
@@ -177,18 +190,45 @@ export default async function providerRoutes(app: FastifyInstance): Promise<void
     },
   )
 
-  // Whether the official Antigravity CLI (`agy`) is installed and signed in. Reports no token.
-  app.get(
-    '/providers/antigravity/status',
-    { schema: { response: { 200: AntigravityStatusSchema } } },
-    async () => {
-      const status = await agyAuthStatus()
+  // Antigravity OAuth uses the registered localhost callback. Electron owns
+  // the loopback listener, verifier, and state, just like the Codex flow.
+  app.post<{ Body: AntigravityAuthorizeRequest }>(
+    '/providers/oauth/antigravity/authorize',
+    { schema: { body: AntigravityAuthorizeRequestSchema, response: { 200: AntigravityAuthorizeResponseSchema } } },
+    async (request) => ({
+      url: buildAntigravityAuthorizeUrl({ codeChallenge: request.body.code_challenge, state: request.body.state }),
+      redirect_uri: ANTIGRAVITY_REDIRECT_URI,
+    }),
+  )
+
+  app.post<{ Body: AntigravityExchangeRequest }>(
+    '/providers/oauth/antigravity/exchange',
+    {
+      schema: {
+        body: AntigravityExchangeRequestSchema,
+        response: { 200: AntigravityExchangeResponseSchema, 400: ErrorResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const result = await exchangeAntigravityAuthorizationCode({ code: request.body.code, codeVerifier: request.body.code_verifier })
+        return { credential: result.credential, email: result.email }
+      } catch (exc) {
+        return reply.code(400).send({ detail: exc instanceof Error ? exc.message : 'Antigravity sign-in failed.' })
+      }
+    },
+  )
+
+  app.post<{ Body: AntigravitySyncRequest }>(
+    '/providers/oauth/antigravity/sync',
+    { schema: { body: AntigravitySyncRequestSchema, response: { 200: AntigravitySyncResponseSchema } } },
+    async (request) => {
+      const updated = getRotatedAntigravityCredential(request.body.credential)
       return {
-        installed: status.installed,
-        logged_in: status.loggedIn,
-        email: status.email,
-        subscription_type: status.subscriptionType,
-        binary: status.binary,
+        rotated: updated.rotated,
+        credential: updated.credential,
+        email: updated.email,
+        plan_type: updated.planType,
       }
     },
   )

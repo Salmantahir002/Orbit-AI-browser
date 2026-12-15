@@ -4,9 +4,9 @@
  * - Claude Code: Orbit never handles Claude tokens. It opens the official
  *   `claude auth login` in a terminal window; the backend later drives the
  *   same CLI, which uses that login.
- * - Google Antigravity: Orbit never handles Google tokens. It opens the
- *   official `agy login` in a terminal window; the backend later drives the
- *   installed `agy` CLI, which uses that login.
+ * - Google Antigravity: OAuth authorization code + PKCE through a localhost
+ *   callback listener. The resulting credential bundle stays encrypted in
+ *   main and the backend talks directly to Cloud Code; no `agy` CLI is needed.
  * - OpenAI Codex (OAuth): OAuth authorization code + PKCE through the system
  *   browser and a loopback listener on http://localhost:1455/auth/callback.
  *   No Codex CLI is required; tokens and plan metadata stay encrypted in main.
@@ -21,22 +21,17 @@ import { providerSecureStore } from './providerSecureStore.js'
 const BACKEND = 'http://127.0.0.1:8000/api/v1'
 const CODEX_CALLBACK_PORT = 1455
 const CODEX_CALLBACK_PATH = '/auth/callback'
+const ANTIGRAVITY_CALLBACK_PORT = 51121
+const ANTIGRAVITY_CALLBACK_PATH = '/oauth-callback'
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000
 
 export const OPENAI_CODEX_PROVIDER = { id: 'openai-codex', name: 'OpenAI Codex (subscription)', provider_type: 'openai_codex' as const }
+export const ANTIGRAVITY_PROVIDER = { id: 'antigravity', name: 'Google Antigravity (subscription)', provider_type: 'antigravity' as const }
 
 export interface ClaudeCodeStatus {
   installed: boolean
   logged_in: boolean
   auth_method?: string
-  email?: string
-  subscription_type?: string
-  binary?: string
-}
-
-export interface AntigravityStatus {
-  installed: boolean
-  logged_in: boolean
   email?: string
   subscription_type?: string
   binary?: string
@@ -129,23 +124,136 @@ export async function launchClaudeCodeSignIn(): Promise<SignInResult> {
   return openCliLoginTerminal('Claude Code sign-in', status.binary, ['auth', 'login', '--claudeai'], 'claude auth login')
 }
 
-// ------------------------------------------------------------------ Antigravity CLI (`agy`)
+// ------------------------------------------------------------------ Antigravity OAuth
 
-export function antigravityStatus(): Promise<AntigravityStatus> {
-  return backendJson<AntigravityStatus>('/providers/antigravity/status')
+interface AntigravitySignInSession {
+  url: string
+  done: boolean
+  cancel: (reason: string) => void
+  result: Promise<SignInResult>
 }
 
-/** Open the official `agy login` in a visible terminal window. Orbit never handles Google tokens. */
-export async function launchAntigravitySignIn(): Promise<SignInResult> {
-  const status = await antigravityStatus()
-  if (!status.installed || !status.binary) {
-    return {
-      ok: false,
-      message: 'Antigravity CLI (`agy`) is not installed. Install it from https://antigravity.google/docs/cli/reference (on Windows: `irm https://antigravity.google/cli/install.ps1 | iex`), then try again.',
-    }
+let currentAntigravitySignIn: AntigravitySignInSession | null = null
+
+function saveAntigravityCredential(credential: string, email?: string): void {
+  const existing = providerSecureStore.getAllProviders().find((provider) => provider.provider_type === 'antigravity')
+  providerSecureStore.saveProvider({
+    ...ANTIGRAVITY_PROVIDER,
+    name: existing?.name || ANTIGRAVITY_PROVIDER.name,
+    api_key: credential,
+    account: email,
+    plan: existing?.plan,
+    selected_model: existing?.selected_model,
+    models: existing?.models,
+  })
+}
+
+/** Start Google OAuth and receive the callback automatically on localhost. */
+export async function beginAntigravitySignIn(): Promise<SignInStart> {
+  if (currentAntigravitySignIn && !currentAntigravitySignIn.done) {
+    currentAntigravitySignIn.cancel('A new sign-in was started.')
+    await currentAntigravitySignIn.result
   }
-  if (status.logged_in) return { ok: true, account: status.email, message: 'Antigravity CLI is already signed in.' }
-  return openCliLoginTerminal('Antigravity CLI sign-in', status.binary, ['login'], 'agy login')
+
+  const verifier = base64Url(randomBytes(32))
+  const challenge = base64Url(createHash('sha256').update(verifier).digest())
+  const state = base64Url(randomBytes(24))
+  let settle!: (result: { code?: string; error?: string }) => void
+  const callback = new Promise<{ code?: string; error?: string }>((resolve) => { settle = resolve })
+
+  const onCallback: http.RequestListener = (request, response) => {
+    const callbackUrl = new URL(request.url ?? '/', `http://localhost:${ANTIGRAVITY_CALLBACK_PORT}`)
+    if (callbackUrl.pathname !== ANTIGRAVITY_CALLBACK_PATH) {
+      response.writeHead(404).end()
+      return
+    }
+    const send = (status: number, title: string, detail: string) => {
+      response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+      response.end(RESULT_PAGE(title, detail))
+    }
+    if (callbackUrl.searchParams.get('state') !== state) {
+      send(400, 'Sign-in link expired', 'Start the sign-in again from Orbit\'s Settings.')
+      return
+    }
+    const error = callbackUrl.searchParams.get('error')
+    const errorDescription = callbackUrl.searchParams.get('error_description')
+    const code = callbackUrl.searchParams.get('code')
+    if (error || !code) {
+      send(400, 'Sign-in was not completed', 'You can close this tab and try again from Orbit.')
+      settle({ error: error === 'access_denied' ? 'Google sign-in was declined.' : errorDescription || 'Google sign-in was not completed.' })
+      return
+    }
+    send(200, 'Connected to Orbit', 'Google Antigravity is now connected. You can close this tab.')
+    settle({ code })
+  }
+
+  let servers: http.Server[]
+  try {
+    servers = await listenOnLoopback(
+      ANTIGRAVITY_CALLBACK_PORT,
+      `Port ${ANTIGRAVITY_CALLBACK_PORT} is in use. Close another Antigravity sign-in and try again.`,
+      onCallback,
+    )
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'Google sign-in failed.' }
+  }
+
+  const timer = setTimeout(() => settle({ error: 'Google sign-in timed out. Try again.' }), SIGN_IN_TIMEOUT_MS)
+  const cleanUp = async () => {
+    clearTimeout(timer)
+    await Promise.all(servers.map((server) => new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })))
+  }
+
+  let url: string
+  try {
+    const callbackPort = (servers[0]!.address() as AddressInfo).port
+    if (callbackPort !== ANTIGRAVITY_CALLBACK_PORT) throw new Error('Orbit could not start the Google sign-in listener.')
+    url = (await backendJson<{ url: string }>('/providers/oauth/antigravity/authorize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code_challenge: challenge, state }),
+    })).url
+    if (!url.startsWith('https://accounts.google.com/')) throw new Error('Unexpected Google sign-in address.')
+  } catch (error) {
+    await cleanUp()
+    return { ok: false, message: error instanceof Error ? error.message : 'Google sign-in failed.' }
+  }
+
+  const session: AntigravitySignInSession = { url, done: false, cancel: (reason) => settle({ error: reason }), result: Promise.resolve({ ok: false }) }
+  session.result = (async (): Promise<SignInResult> => {
+    try {
+      const returned = await callback
+      if (!returned.code) return { ok: false, message: returned.error }
+      const result = await backendJson<{ credential: string; email?: string }>('/providers/oauth/antigravity/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: returned.code, code_verifier: verifier }),
+      })
+      saveAntigravityCredential(result.credential, result.email)
+      await providerSecureStore.syncWithBackend()
+      return { ok: true, account: result.email, message: 'Google Antigravity is now connected.' }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : 'Google sign-in failed.' }
+    } finally {
+      await cleanUp()
+      session.done = true
+      if (currentAntigravitySignIn === session) currentAntigravitySignIn = null
+    }
+  })()
+  currentAntigravitySignIn = session
+  shell.openExternal(url).catch(() => {})
+  return { ok: true, url, message: 'Finish signing in with Google in your browser. Orbit will connect automatically.' }
+}
+
+export function awaitAntigravitySignIn(): Promise<SignInResult> {
+  return currentAntigravitySignIn?.result ?? Promise.resolve({ ok: false, message: 'No Google sign-in is in progress.' })
+}
+
+export function cancelAntigravitySignIn(): void {
+  currentAntigravitySignIn?.cancel('Sign-in was cancelled.')
 }
 
 // ------------------------------------------------------------------ OpenAI Codex (OAuth PKCE)

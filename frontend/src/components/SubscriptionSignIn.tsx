@@ -1,19 +1,19 @@
 /**
  * Account panel for subscription providers in the Providers dialog. Replaces
- * the API-key field: Claude Code and Google Antigravity use their official CLIs
- * (`claude` and `agy`) so Orbit never handles their tokens; OpenAI Codex signs
- * in through the system browser via OAuth PKCE. No token reaches the page.
+ * the API-key field: Claude Code still uses its official CLI, while Google
+ * Antigravity and OpenAI Codex use browser OAuth. No token reaches the page.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { AntigravityStatus, ClaudeCodeStatus, ClientProviderConfig } from '../types/providerTypes'
+import type { ClaudeCodeStatus, ClientProviderConfig } from '../types/providerTypes'
 import {
+  cancelAntigravitySignIn,
   cancelOpenAICodexSignIn,
   copyOpenAICodexSignInLink,
-  getAntigravityStatus,
   getClaudeCodeStatus,
   startAntigravitySignIn,
   startClaudeCodeSignIn,
   startOpenAICodexSignIn,
+  waitForAntigravitySignIn,
   waitForOpenAICodexSignIn,
 } from '../services/providerApiClient'
 import { LiquidGlass } from './LiquidGlass'
@@ -35,15 +35,24 @@ function formatPlanName(plan: string | undefined): string {
   if (!norm) return ''
   const known: Record<string, string> = {
     free: 'Free',
+    'free-tier': 'Free',
     go: 'Go',
     plus: 'Plus',
     pro: 'Pro',
+    'g1-pro-tier': 'AI Pro',
+    ultra: 'AI Ultra',
+    'g1-ultra-tier': 'AI Ultra',
+    'standard-tier': 'Standard',
+    'legacy-tier': 'Legacy',
     team: 'Team',
     business: 'Business',
     enterprise: 'Enterprise',
+    'enterprise-tier': 'Enterprise',
     edu: 'Edu',
   }
-  return known[norm] ?? norm.charAt(0).toUpperCase() + norm.slice(1)
+  if (known[norm]) return known[norm]
+  const cleaned = norm.replace(/^g1-/, '').replace(/-tier$/, '').replace(/[-_]+/g, ' ').trim()
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : norm
 }
 
 interface SubscriptionSignInProps {
@@ -57,7 +66,7 @@ interface SubscriptionSignInProps {
 export function SubscriptionSignIn({ providerType, provider, onReady }: SubscriptionSignInProps) {
   if (providerType === 'claude_code') return <ClaudeCodeAccount onReady={onReady} />
   if (providerType === 'openai_codex') return <OpenAICodexAccount provider={provider} onReady={onReady} />
-  return <AntigravityAccount onReady={onReady} />
+  return <AntigravityAccount provider={provider} onReady={onReady} />
 }
 
 function ClaudeCodeAccount({ onReady }: { onReady: () => void | Promise<void> }) {
@@ -152,90 +161,80 @@ function ClaudeCodeAccount({ onReady }: { onReady: () => void | Promise<void> })
   )
 }
 
-function AntigravityAccount({ onReady }: { onReady: () => void | Promise<void> }) {
-  const [status, setStatus] = useState<AntigravityStatus | null>(null)
-  const [checking, setChecking] = useState(true)
+function AntigravityAccount({ provider, onReady }: { provider?: ClientProviderConfig; onReady: () => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [signInUrl, setSignInUrl] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const check = async () => {
-    setChecking(true)
+  const signIn = async () => {
+    setBusy(true)
     setError('')
+    setMessage('')
     try {
-      const next = await getAntigravityStatus()
-      setStatus(next)
-      if (next.logged_in) {
-        setMessage('')
-        await onReady()
+      const result = await startAntigravitySignIn()
+      if (!result.ok || !result.url) {
+        setError(result.message || 'Could not start the Google sign-in.')
+        return
       }
+      setSignInUrl(result.url)
+      setMessage(result.message || 'Waiting for Google to return to Orbit…')
+      const completed = await waitForAntigravitySignIn()
+      if (completed.ok) {
+        setMessage(completed.message || 'Google Antigravity is now connected.')
+        await onReady()
+      } else setError(completed.message || 'Could not complete the Google sign-in.')
     } catch (err) {
       setError(errorText(err))
     } finally {
-      setChecking(false)
+      setBusy(false)
+      setSignInUrl('')
     }
   }
 
-  useEffect(() => {
-    let live = true
-    getAntigravityStatus().then(
-      (next) => { if (live) { setStatus(next); setChecking(false) } },
-      (err: unknown) => { if (live) { setError(errorText(err)); setChecking(false) } },
-    )
-    return () => { live = false }
-  }, [])
-
-  const signIn = async () => {
-    setError('')
-    try {
-      const result = await startAntigravitySignIn()
-      if (result.ok) setMessage(result.message || '')
-      else setError(result.message || 'Could not start the Antigravity CLI sign-in.')
-    } catch (err) {
-      setError(errorText(err))
-    }
+  const cancel = async () => {
+    await cancelAntigravitySignIn().catch(() => {})
+    setBusy(false)
+    setSignInUrl('')
   }
 
-  const plan = status?.subscription_type ? ` · ${formatPlanName(status.subscription_type)} plan` : ''
+  const signedIn = Boolean(provider?.has_key)
+  const plan = provider?.plan ? ` · ${formatPlanName(provider.plan)} plan` : ''
   return (
     <div className="oc-form-group oc-account-panel">
-      <label className="oc-label">Antigravity CLI account</label>
+      <label className="oc-label">Antigravity account</label>
       <div className="oc-account-status" role="status">
-        <span className={`oc-account-dot ${status?.logged_in ? 'oc-account-dot--ok' : checking ? 'oc-account-dot--pending' : ''}`} aria-hidden="true" />
+        <span className={`oc-account-dot ${signedIn ? 'oc-account-dot--ok' : busy ? 'oc-account-dot--pending' : ''}`} aria-hidden="true" />
         <span>
-          {checking && !status
-            ? 'Checking Antigravity CLI (`agy`)…'
-            : !status
-              ? 'Could not check Antigravity CLI.'
-              : !status.installed
-                ? 'Antigravity CLI (`agy`) is not installed on this computer.'
-                : status.logged_in
-                  ? `Signed in to Antigravity CLI${status.email ? ` as ${status.email}` : ''}${plan}`
-                  : 'Antigravity CLI (`agy`) is installed but not signed in.'}
+          {busy
+            ? 'Waiting for you to finish signing in with Google in your browser…'
+            : signedIn
+              ? `Signed in to Antigravity${provider?.account ? ` as ${provider.account}` : ''}${plan}`
+              : 'Not signed in'}
         </span>
       </div>
       <p className="oc-hint-text">
-        Orbit runs requests through your own installed official Antigravity CLI (<code>agy</code>), so your Google
-        Antigravity plan is used safely within Google&apos;s official runtime. No API key is needed and Orbit never
-        reads or stores a Google token.
+        Sign in with your Google account in the browser. Orbit stores the OAuth credential encrypted in the desktop
+        app and sends requests directly to Google Cloud Code. No Antigravity CLI installation is needed.
       </p>
-      {status && !status.installed ? (
-        <p className="oc-hint-text">
-          Install <code>agy</code> from{' '}
-          <a href="https://antigravity.google/docs/cli/reference" target="_blank" rel="noreferrer" style={{ color: '#38bdf8' }}>antigravity.google/docs/cli</a>
-          {' '}(Windows PowerShell: <code>irm https://antigravity.google/cli/install.ps1 | iex</code>), then press “Check sign-in”.
-        </p>
+      {busy && signInUrl ? (
+        <div className="oc-signin-link">
+          <p className="oc-hint-text">
+            Google will return to Orbit automatically at the localhost callback. Keep this window open while you finish signing in.
+          </p>
+          <div className="oc-account-actions">
+            <button type="button" className="oc-btn-secondary lg-host" onClick={() => { void cancel() }}>
+              <PillGlass />
+              <span>Cancel sign-in</span>
+            </button>
+          </div>
+        </div>
       ) : null}
       <div className="oc-account-actions">
-        {status?.installed && !status.logged_in ? (
-          <button type="button" className="oc-btn-secondary lg-host" onClick={signIn}>
-            <PillGlass />
-            <span>Sign in to Antigravity</span>
-          </button>
-        ) : null}
-        <button type="button" className="oc-btn-secondary lg-host" onClick={check} disabled={checking}>
+        {!busy ? <button type="button" className="oc-btn-secondary lg-host" onClick={signIn}>
           <PillGlass />
-          <span>{checking ? 'Checking…' : status?.logged_in ? 'Refresh models' : 'Check sign-in'}</span>
-        </button>
+          <span>{signedIn ? 'Sign in again' : 'Sign in with Google'}</span>
+        </button> : null}
       </div>
       {message ? <div className="oc-alert" role="status">{message}</div> : null}
       {error ? <div className="oc-alert oc-alert--error" role="alert">{error}</div> : null}

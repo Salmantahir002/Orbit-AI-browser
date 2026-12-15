@@ -55,8 +55,9 @@ interface Window {
       getActive: () => Promise<import('./types/providerTypes').ClientProviderConfig | null>
       claudeCodeStatus: () => Promise<import('./types/providerTypes').ClaudeCodeStatus>
       claudeCodeSignIn: () => Promise<import('./types/providerTypes').SignInResult>
-      antigravityStatus: () => Promise<import('./types/providerTypes').AntigravityStatus>
-      antigravitySignIn: () => Promise<import('./types/providerTypes').SignInResult>
+      antigravitySignIn: () => Promise<import('./types/providerTypes').SignInStart>
+      antigravitySignInWait: () => Promise<import('./types/providerTypes').SignInResult>
+      antigravityCancel: () => Promise<{ ok: boolean }>
       openaiCodexSignIn: () => Promise<import('./types/providerTypes').SignInStart>
       openaiCodexSignInResult: () => Promise<import('./types/providerTypes').SignInResult>
       openaiCodexCopyLink: () => Promise<{ ok: boolean }>
