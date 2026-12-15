@@ -1,5 +1,16 @@
 # Changelog
 
+## Orbit 2.5.1
+
+### Google Antigravity: browser OAuth & multi-tier model discovery
+
+- **No CLI required.** Replaced the `agy` CLI bridge with direct browser OAuth (PKCE on `http://localhost:51121/oauth-callback`) and Google Cloud Code API calls, storing OAuth credentials encrypted in Electron's `safeStorage`.
+- **Multi-tier model fetching fixes.**
+  - Updated the Cloud Code `User-Agent` and `Client-Metadata` headers and prioritized Antigravity's `daily-cloudcode-pa.googleapis.com` endpoint before falling back to `cloudcode-pa.googleapis.com` or sandbox hosts.
+  - Refreshes stale/cross-host `project_id` values via `loadCodeAssist` and supports `allowedTiers` + async `onboardUser` long-running operation polling across Free, AI Pro, AI Ultra, Standard, and Legacy tiers.
+  - Fixed `parseAntigravityModels` to handle object- and array-shaped `agentModelSorts`, named `MODEL_*` placeholders, `tieredModelIds` / `defaultAgentModelId` fallbacks, and distinct thinking-level suffixes (`Low`, `Medium`, `High`, `Extra`) so models like Gemini 4 Hydrogen are not collapsed or dropped.
+- **Tier persistence & UI.** Awaited Antigravity credential/plan synchronization in Electron main so the detected plan displays immediately in **Settings → AI Providers** after **Fetch Models** or **Test Connection**.
+
 ## Orbit 2.5.0
 
 Orbit 2.5 lets you use an AI subscription you already pay for (Claude Pro/Max, Google
