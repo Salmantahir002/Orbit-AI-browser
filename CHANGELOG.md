@@ -1,5 +1,14 @@
 # Changelog
 
+## Orbit 2.5.2
+
+### Redesigned agent cursor & reload shortcut fixes
+
+- **Redesigned agent cursor and animations.** Replaced the plain agent pointer with a glossy charcoal navigation cursor featuring spring-driven movement, soft motion trails, subtle idle floating, click press and ripple effects, and scroll/typing feedback.
+- **Persistent cursor position.** The agent cursor now saves and restores its last position across same-origin page loads (falling back to the viewport center) instead of jumping to the top-left corner, and avoids stalling actions on slow or frozen pages with bounded animation waits.
+- **Reload shortcut fix (`Ctrl+R` / `Ctrl+Shift+R`).** Intercepted `Ctrl+R` and `Ctrl+Shift+R` (and `Cmd+R` / `Cmd+Shift+R`) in `BrowserUIController` so they reload or hard-reload the active tab instead of triggering Electron's default menu shortcut and resetting the browser back to the **Get Started** screen.
+- **Architecture docs.** Updated `ARCHITECTURE.md` to reflect the current Orbit browser features and version details.
+
 ## Orbit 2.5.1
 
 ### Google Antigravity: browser OAuth & multi-tier model discovery
