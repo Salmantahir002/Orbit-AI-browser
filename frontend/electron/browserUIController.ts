@@ -213,6 +213,13 @@ export class BrowserUIController {
       else if (key === 'delete' && input.shift) this.show(surface, 'clear-data')
       else if (['=', '+', '-', '0'].includes(key)) this.setZoom(surface, surface.activeTarget, key === '-' ? 'out' : key === '0' ? 'reset' : 'in')
       else if (key === 'p') this.options.getTarget(window, surface.activeTarget ?? -1)?.webContents.print()
+      else if (key === 'r') {
+        const target = this.options.getTarget(window, surface.activeTarget ?? -1)?.webContents
+        if (target && !target.isDestroyed() && target.getURL() !== 'about:blank') {
+          if (input.shift) target.reloadIgnoringCache()
+          else target.reload()
+        }
+      }
       else handled = false
       if (handled) event.preventDefault()
     })

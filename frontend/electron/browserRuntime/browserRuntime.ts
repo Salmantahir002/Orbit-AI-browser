@@ -28,7 +28,6 @@ import { buildSemanticState } from './stateBuilder.js'
 import { settleAfterAction, waitForDomStable, waitForNavigation } from './waitEngine.js'
 import {
   moveVirtualCursor,
-  parkVirtualCursor,
   pulseVirtualCursorClick,
   pulseVirtualCursorScroll,
   pulseVirtualCursorTyping,
@@ -906,15 +905,9 @@ export class BrowserRuntime {
    */
   private async setAgentOverlay(session: CdpSession, params: OverlayParams): Promise<ActionAck> {
     const active = params.active === true
+    // The overlay restores the pointer's last position itself (viewport centre
+    // on a fresh tab), so re-activating mid-task does not teleport it.
     await setAgentOverlayActive(session, active)
-
-    // Park the cursor mid-viewport so the first real move glides from
-    // somewhere sensible instead of materialising on the target.
-    if (active) {
-      const centre = await this.viewportCentre(session).catch(() => null)
-      if (centre) await parkVirtualCursor(session, centre)
-    }
-
     return this.ack()
   }
 
