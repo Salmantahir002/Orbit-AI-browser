@@ -119,9 +119,6 @@ const electronAPI = {
       ipcRenderer.on('agent:stop-requested', handler)
       return () => ipcRenderer.removeListener('agent:stop-requested', handler)
     },
-    // A tiny blurred-backdrop frame of a tab (or, with a null id, of a shell region) for the glass assistant panel.
-    captureBackdrop: (webContentsId: number | null, region?: { x: number; y: number; width: number; height: number }) =>
-      ipcRenderer.invoke('browser:capture-backdrop', webContentsId, region) as Promise<{ image: string; luminance: number } | null>,
     // One full frame of a tab, shown in its place while a report drawer hides it.
     captureFrame: (webContentsId: number) =>
       ipcRenderer.invoke('browser:capture-frame', webContentsId) as Promise<{ image: string; luminance: number } | null>,

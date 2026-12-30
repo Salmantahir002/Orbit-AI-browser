@@ -430,8 +430,10 @@
 
 .tab-close-btn {
   margin-left: auto;
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
+  padding: 0;
   display: inline-grid;
   place-items: center;
   border: 0;
@@ -439,6 +441,7 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.5);
   font-size: 9px;
+  line-height: 1;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
@@ -1640,13 +1643,10 @@
    surfaces, however, are the browser's own greys — the panel is part of the
    window, not a differently-coloured app pinned to its side.
 
-   Liquid Glass: the panel is a pane of glass over a blurred frame of the page
-   beside it (.assistant-backdrop, in liquid-glass.css), and the header
-   controls and composer are glass floating over the content, which scrolls on
+   Liquid Glass: the panel is a pane of glass floating over a flat black
+   background. Header controls and the composer blur/refract what scrolls
    beneath them (--lg-top is the header's band, --lg-bottom the composer
-   dock's, published by trackDockHeight). The background below is only the
-   fallback for when no frame is available: the chrome's grey with two faint
-   glows of its own blue and periwinkle accents. */
+   dock's, published by trackDockHeight). */
 .assistant-panel {
   --lg-top: 56px;
   isolation: isolate;
@@ -1661,10 +1661,7 @@
   overflow: hidden;
   font-family: var(--font-assistant);
   letter-spacing: -0.006em;
-  background:
-    radial-gradient(115% 55% at 100% 0%, rgba(138, 180, 248, 0.1), transparent 62%),
-    radial-gradient(100% 50% at 0% 100%, rgba(168, 177, 255, 0.09), transparent 66%),
-    #1f1f23;
+  background: #000;
   border-left: 1px solid rgba(255, 255, 255, 0.06);
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -2479,8 +2476,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 4px 8px 8px 10px;
   min-height: 38px;
+  min-width: 0;
   box-sizing: border-box;
 }
 
@@ -2489,6 +2488,8 @@
   align-items: center;
   gap: 6px;
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .prompt-form-actions .prompt-icon-btn {
@@ -2510,6 +2511,7 @@
 
 /* A drop of the chrome's accent blue, lit from above like the glass around it. */
 .prompt-submit {
+  flex-shrink: 0;
   width: 32px;
   height: 32px;
   display: inline-grid;
@@ -5128,6 +5130,8 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  flex: 0 1 auto;
   z-index: 100;
 }
 
@@ -5186,6 +5190,7 @@
 }
 
 .prompt-model-btn-name {
+  min-width: 0;
   white-space: nowrap;
   letter-spacing: -0.01em;
   font-weight: 500;

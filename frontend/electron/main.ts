@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { applyElectronSecurityConfig } from './electronSecurityConfig.js'
 import { attachWebviewContextMenu } from './webviewContextMenu.js'
 import { AgentInputShield } from './agentInputShield.js'
-import { startBackend, stopBackend } from './backendProcess.js'
+import { startBackend, stopBackend, waitForBackendHealthy } from './backendProcess.js'
 import { CdpInspectionService } from './cdpInspectionService.js'
 import {
   BrowserRuntime,
@@ -328,49 +328,9 @@ ipcMain.handle('browser:get-tab-info', (event, webContentsId: unknown) => {
   return { url: view.webContents.getURL(), title: view.webContents.getTitle() }
 })
 
-// The assistant panel is glass, but a guest page is a native view the panel's
-// CSS cannot see through. It asks for a tiny frame of the page beside it (or,
-// on the home page, of the shell's own page area) and paints that, blurred,
-// behind its glass. Only the half next to the panel is taken; it is shrunk to
-// a few dozen pixels here, so no readable page content ever leaves main. The
-// luminance lets the panel darken its tint over bright pages to keep its own
-// text legible.
+// Frames shown in place of a hidden guest view need only a coarse mean
+// luminance for the drawer tint, and a tiny strip for that measurement.
 const BACKDROP_WIDTH = 48
-
-function isRect(value: unknown): value is { x: number; y: number; width: number; height: number } {
-  const rect = value as { x: number; y: number; width: number; height: number } | null
-  return Boolean(rect) && [rect!.x, rect!.y, rect!.width, rect!.height].every(Number.isFinite)
-}
-
-ipcMain.handle('browser:capture-backdrop', async (event, webContentsId: unknown, region: unknown) => {
-  const mainWindow = requireShell(event)
-  if (!mainWindow) return null
-  let frame: NativeImage
-  try {
-    if (webContentsId !== null) {
-      const view = requireTabView(event, webContentsId)
-      if (!view || view.webContents.isDestroyed()) return null
-      const { width, height } = view.getBounds()
-      // Zero bounds: the guest is hidden (a modal, a drag-resize). Keep the old frame.
-      if (width < 2 || height < 2) return null
-      frame = await view.webContents.capturePage({ x: Math.floor(width / 2), y: 0, width: Math.ceil(width / 2), height })
-    } else {
-      if (!isRect(region) || region.width < 2 || region.height < 2) return null
-      frame = await mainWindow.webContents.capturePage({
-        x: Math.round(region.x + region.width / 2),
-        y: Math.round(region.y),
-        width: Math.round(region.width / 2),
-        height: Math.round(region.height),
-      })
-    }
-  } catch {
-    return null
-  }
-  if (frame.isEmpty()) return null
-
-  const small = frame.resize({ width: BACKDROP_WIDTH, quality: 'good' })
-  return { image: `data:image/jpeg;base64,${small.toJPEG(70).toString('base64')}`, luminance: meanLuminance(small) }
-})
 
 /** Mean luminance of an image, 0 (black) to 1 (white). Sample small images only. */
 function meanLuminance(image: NativeImage): number {
@@ -582,19 +542,28 @@ app.whenReady().then(async () => {
     contents.once('destroyed', () => aiAudio.detach(contents))
   })
   // Packaged / e2e runs have no concurrently wrapper — bring the backend up here. The window
-  // does not wait for it: nothing on the welcome screen needs the backend, and every
-  // backend-dependent action already fails closed with a "not reachable" error until it is up.
-  const backendReady = startBackend()
+  // does not wait for it: nothing on the welcome screen needs the backend, and the renderer's
+  // API client retries refused connections while the backend finishes starting.
+  const syncProvidersWhenHealthy = () => providerSecureStore.syncWithBackend()
+  const backendReady = startBackend(syncProvidersWhenHealthy)
 
   await createWindow()
   updater.start()
 
-  // Push the saved active provider to the backend as soon as it answers /health.
-  backendReady
-    .then(() => providerSecureStore.syncWithBackend())
-    .catch((err) => {
-      console.warn('[main] Initial provider backend sync failed:', err)
-    })
+  // Push the saved active provider to the backend as soon as it answers /health. A cold boot
+  // can outlast one health timeout, so keep retrying until the backend actually responds;
+  // startBackend runs syncProvidersWhenHealthy itself on the first healthy response (and again
+  // if it auto-restarts the backend after an unexpected exit).
+  void (async () => {
+    let healthy = await backendReady
+    while (!healthy) {
+      console.warn('[main] Backend has not answered /health yet — will keep retrying until it is up')
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+      healthy = await waitForBackendHealthy()
+    }
+  })().catch((err) => {
+    console.warn('[main] Initial provider backend sync failed:', err)
+  })
 
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) {

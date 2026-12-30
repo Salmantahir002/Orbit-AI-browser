@@ -36,10 +36,6 @@ interface Window {
       onPopupClosed: (listener: (webContentsId: number) => void) => () => void
       setAgentLock: (webContentsId: number, locked: boolean) => Promise<boolean>
       onAgentStopRequested: (listener: (webContentsId: number) => void) => () => void
-      captureBackdrop: (
-        webContentsId: number | null,
-        region?: { x: number; y: number; width: number; height: number },
-      ) => Promise<{ image: string; luminance: number } | null>
       captureFrame: (webContentsId: number) => Promise<{ image: string; luminance: number } | null>
     }
     // Provider configs live in main's safeStorage-backed store; see providerApiClient.ts.
