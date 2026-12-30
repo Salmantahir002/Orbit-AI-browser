@@ -1,5 +1,15 @@
 # Changelog
 
+## Orbit 2.5.3
+
+### Backend startup resilience & lighter assistant panel
+
+- **Cold-boot startup resilience.** Raised the local backend `/health` timeout from 15 s to 60 s for slower Windows startups (such as antivirus scanning bundled runtime files and model weights), and added one automatic restart if the backend exits unexpectedly mid-session.
+- **Reliable startup syncing & request retries.** Electron main now keeps retrying `/health` until the backend responds and re-runs provider sync whenever a spawned backend becomes healthy (including after an auto-restart). `backendApiClient` also retries refused startup connections for up to 60 s (honoring `AbortSignal`) and shows a clearer user-facing error if the local service cannot be reached.
+- **Flat black assistant panel.** Removed periodic page backdrop capture (`captureBackdrop` IPC, preload bridge, types, and `usePageBackdrop`) so nothing is captured on a timer while chatting, and switched the assistant panel to a flat black background.
+- **UI layout polish.** Fixed flex shrinking and alignment on tab close buttons and prompt composer controls.
+- **Architecture docs.** Updated `ARCHITECTURE.md` to reflect the removed backdrop capture.
+
 ## Orbit 2.5.2
 
 ### Redesigned agent cursor & reload shortcut fixes
