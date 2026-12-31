@@ -1,5 +1,12 @@
 # Changelog
 
+## Orbit 2.5.4
+
+### Assistant sidebar theme & refraction isolation
+
+- **Home screen gradient match.** Replaced the flat `#000` assistant panel background with a pure CSS gradient matching the home screen (`#101513` base, soft emerald glow from the bottom-left seam, and subtle top glass sheen) — still with zero periodic screenshot capture.
+- **Fixed main window bleed in composer glass.** Added `clip-path: inset(0)` on `.assistant-panel` so it forms a true Backdrop Root, preventing `LiquidGlass` refraction along the composer's left edge from sampling and warping the adjacent webpage when scrolling.
+
 ## Orbit 2.5.3
 
 ### Backend startup resilience & lighter assistant panel
